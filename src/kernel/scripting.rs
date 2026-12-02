@@ -47,6 +47,8 @@ pub enum ScriptAction {
         cpu_extra: f32,
         ram_extra_kb: u32,
     },
+    PlayMusic(String),
+    StopMusic,
     Log(String),
 }
 
@@ -374,6 +376,34 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.set_resource_stress: {e}"))?;
         }
 
+        // bigos.play_music(vfs_path)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, vfs_path: String| {
+                    acts.borrow_mut().push(ScriptAction::PlayMusic(vfs_path));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.play_music: {e}"))?;
+            bigos_table
+                .set("play_music", f)
+                .map_err(|e| format!("Erro expondo bigos.play_music: {e}"))?;
+        }
+
+        // bigos.stop_music()
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, ()| {
+                    acts.borrow_mut().push(ScriptAction::StopMusic);
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.stop_music: {e}"))?;
+            bigos_table
+                .set("stop_music", f)
+                .map_err(|e| format!("Erro expondo bigos.stop_music: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -568,6 +598,9 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::SystemLoadNormalized => "SystemLoadNormalized",
         KernelEvent::ProcessKilled { .. } => "ProcessKilled",
         KernelEvent::ProcessKillBlocked { .. } => "ProcessKillBlocked",
+        KernelEvent::MusicStarted { .. } => "MusicStarted",
+        KernelEvent::MusicStopped { .. } => "MusicStopped",
+        KernelEvent::MusicCueTriggered { .. } => "MusicCueTriggered",
         KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
 }
@@ -985,6 +1018,24 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
             tbl.set("pid", *pid)?;
             tbl.set("process_name", process_name.as_str())?;
         }
+        KernelEvent::MusicStarted { track_path, title }
+        | KernelEvent::MusicStopped { track_path, title } => {
+            tbl.set("track_path", track_path.as_str())?;
+            tbl.set("title", title.as_str())?;
+        }
+        KernelEvent::MusicCueTriggered {
+            track_path,
+            title,
+            cue_id,
+            step,
+            payload,
+        } => {
+            tbl.set("track_path", track_path.as_str())?;
+            tbl.set("title", title.as_str())?;
+            tbl.set("cue_id", cue_id.as_str())?;
+            tbl.set("step", *step)?;
+            tbl.set("payload", payload.as_str())?;
+        }
     }
 
     Ok(tbl)
@@ -1138,6 +1189,20 @@ mod tests {
         assert!(killed_actions.iter().any(|a| matches!(
             a,
             ScriptAction::VfsWrite { path, .. } if path == "/home/usuario/pista_processo.txt"
+        )));
+
+        // Testa o arco narrativo do BigAmp 97: cue oculto na música grava arquivo decodificado
+        let music_actions = engine.on_events(&[KernelEvent::MusicCueTriggered {
+            track_path: "/home/usuario/musicas/transmissao_canal09.bmusic".to_string(),
+            title: "Transmissao Canal 09 (Sinal)".to_string(),
+            cue_id: "frequencia_oculta".to_string(),
+            step: 16,
+            payload: "COORDS: /sys/.segredo".to_string(),
+        }]);
+        assert!(music_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::VfsWrite { path, .. }
+                if path == "/home/usuario/sinal_audio_decodificado.txt"
         )));
     }
 }

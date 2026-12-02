@@ -267,16 +267,16 @@ impl StartMenuState {
         match self.active_submenu {
             ActiveSubmenu::Programs => {
                 let sub_w = 204.0;
-                let sub_h = 8.0 + row_h * 7.0;
+                let sub_h = 8.0 + row_h * 8.0;
                 let sub_pos = Pos2::new(
                     menu_rect.right() - 2.0,
                     programs_row_y.min(desktop_rect.bottom() - sub_h),
                 );
                 let sub_rect = Rect::from_min_size(sub_pos, Vec2::new(sub_w, sub_h));
                 submenu_rect_drawn = Some(sub_rect);
-                let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 4.0;
-                let mut games_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
-                let mut utils_row_y = sub_rect.top() + 4.0 + row_h * 6.0;
+                let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
+                let mut games_row_y = sub_rect.top() + 4.0 + row_h * 6.0;
+                let mut utils_row_y = sub_rect.top() + 4.0 + row_h * 7.0;
 
                 Area::new(Id::new("bigos_start_submenu_programs"))
                     .order(Order::Foreground)
@@ -341,6 +341,20 @@ impl StartMenuState {
                         }
                         if resp4.clicked() {
                             kernel.dispatch(SystemCommand::OpenApp(AppKind::MailClient));
+                            self.close();
+                        }
+                        y += row_h;
+
+                        let r_amp = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, y),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        let resp_amp = draw_menu_row(ui, r_amp, ">>", "BigAmp 97", false, false);
+                        if resp_amp.hovered() {
+                            self.third_submenu = ProgramsThirdSubmenu::None;
+                        }
+                        if resp_amp.clicked() {
+                            kernel.dispatch(SystemCommand::OpenApp(AppKind::MusicPlayer));
                             self.close();
                         }
                         y += row_h;

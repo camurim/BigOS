@@ -271,6 +271,12 @@ fn apply_script_actions(
             } => {
                 kernel.set_resource_stress(&stress_id, cpu_extra, ram_extra_kb);
             }
+            ScriptAction::PlayMusic(vfs_path) => {
+                kernel.dispatch(SystemCommand::PlayMusic(vfs_path));
+            }
+            ScriptAction::StopMusic => {
+                kernel.stop_music();
+            }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
             }
@@ -315,6 +321,7 @@ impl eframe::App for BigOsApp {
         self.kernel.update_idle(dt, user_active);
         self.kernel.update_scheduled_emails(dt);
         self.kernel.update_resources(dt);
+        self.kernel.update_audio(dt);
 
         // 1. Barra inferior retrô (CDE/Workbench) com botão Iniciar, lista de janelas e relógio
         let (start_clicked, start_btn_rect) =

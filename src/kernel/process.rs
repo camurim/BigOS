@@ -16,6 +16,7 @@ pub enum AppKind {
     BigArcade { script_path: String },
     Antivirus,
     ResourceMonitor,
+    MusicPlayer,
     Settings,
     Assistant,
     About,
@@ -48,6 +49,7 @@ impl AppKind {
             }
             AppKind::Antivirus => "BigDefender 97 - Antivirus".to_string(),
             AppKind::ResourceMonitor => "BigMonitor 97 - Monitor de Recursos".to_string(),
+            AppKind::MusicPlayer => "BigAmp 97 - Chiptune Player".to_string(),
             AppKind::Assistant => "Big - Assistente Virtual".to_string(),
             AppKind::About => "Sobre o BigOS".to_string(),
         }
@@ -67,6 +69,7 @@ impl AppKind {
             AppKind::BigArcade { .. } => [520.0, 445.0],
             AppKind::Antivirus => [620.0, 455.0],
             AppKind::ResourceMonitor => [560.0, 425.0],
+            AppKind::MusicPlayer => [438.0, 420.0],
             AppKind::Assistant => [430.0, 380.0],
             AppKind::About => [390.0, 260.0],
         }
@@ -86,6 +89,7 @@ impl AppKind {
             AppKind::BigArcade { .. } => "bigarcade",
             AppKind::Antivirus => "bigdefender",
             AppKind::ResourceMonitor => "bigmonitor",
+            AppKind::MusicPlayer => "bigamp",
             AppKind::Assistant => "big-assistant",
             AppKind::About => "big-about",
         }
@@ -149,6 +153,7 @@ impl ProcessManager {
                 | AppKind::Snake
                 | AppKind::Antivirus
                 | AppKind::ResourceMonitor
+                | AppKind::MusicPlayer
         ) {
             if let Some(existing_id) = self.windows.iter().find(|w| w.app == app).map(|w| w.id) {
                 self.restore_and_focus(existing_id);

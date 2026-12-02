@@ -1,10 +1,11 @@
 # Documentação da API Lua — BigOS, Motor Narrativo e BigArcade
 
-O **BigOS** possui um motor de extensibilidade baseado em **Lua 5.4** (embutido estaticamente via `mlua` com feature `vendored`), permitindo criar histórias, missões, e-mails dinâmicos (**BigMail**), sites na **Bigode Wide Web (`bww://`)** (**BigoBrowser 1.0**), arquivos na **BBBS**, ameaças/vírus narrativos (**BigDefender 97**), sobrecargas e processos suspeitos (**BigMonitor 97**) e minigames **`.bgame`** (**BigArcade Runtime**) sem precisar recompilar o binário Rust.
+O **BigOS** possui um motor de extensibilidade baseado em **Lua 5.4** (embutido estaticamente via `mlua` com feature `vendored`), permitindo criar histórias, missões, e-mails dinâmicos (**BigMail**), sites na **Bigode Wide Web (`bww://`)** (**BigoBrowser 1.0**), arquivos na **BBBS**, ameaças/vírus narrativos (**BigDefender 97**), sobrecargas e processos suspeitos (**BigMonitor 97**), músicas chiptune programáveis **`.bmusic`** (**BigAmp 97**) e minigames **`.bgame`** (**BigArcade Runtime**) sem precisar recompilar o binário Rust.
 
-Esta documentação cobre os dois ambientes Lua do BigOS:
+Esta documentação cobre os três ambientes Lua do BigOS:
 1. **Mods Narrativos (`./mods/*.lua`)** — expostos pela API global **`bigos.*`** e conectados ao `EventBus`.
 2. **BigScript Arcade / BigArcade Runtime (`*.bgame`)** — minigames 2D interpretados no VFS com a API global **`game.*`**.
+3. **BigAmp 97 (`*.bmusic`)** — músicas chiptune 8-bit programáveis em Lua com sintetizador PCM real e gatilhos narrativos (`music.*`).
 
 ### Sumário
 - [1. Arquitetura, Sandbox e Persistência no VFS](#1-arquitetura-sandbox-e-persistência-no-vfs)
@@ -17,9 +18,11 @@ Esta documentação cobre os dois ambientes Lua do BigOS:
   - [2.6. Consulta de Recordes e Conquistas de Jogos](#26-consulta-de-recordes-e-conquistas-de-jogos)
   - [2.7. BigDefender 97 (Antivírus Narrativo e Efeito Glitch)](#27-bigdefender-97-antivírus-narrativo-e-efeito-glitch)
   - [2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)](#28-bigmonitor-97-processos-narrativos-e-estresse-de-recursos)
+  - [2.9. BigAmp 97 (Controle de Música por Mods)](#29-bigamp-97-controle-de-música-por-mods)
 - [3. Catálogo Completo de Eventos do `EventBus`](#3-catálogo-completo-de-eventos-do-eventbus)
 - [4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)](#4-bigscript-arcade--runtime-de-minigames-bgame-game)
-- [5. Exemplos Completos de Integração Multi-App](#5-exemplos-completos-de-integração-multi-app)
+- [5. BigAmp 97 — Chiptunes Programáveis `.bmusic` (`music.*`)](#5-bigamp-97--chiptunes-programáveis-bmusic-music)
+- [6. Exemplos Completos de Integração Multi-App](#6-exemplos-completos-de-integração-multi-app)
 
 ---
 
@@ -68,6 +71,7 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | **Jogos & BigArcade** | `big_mines`, `big_snake`, `bigarcade` | `/sys/games_save.json` | `bigos.get_game_high_score`, `bigos.is_game_milestone_done`, `GameMilestoneReached`, API `game.*` |
 | **BigDefender 97** | `bigdefender` | `/sys/av_defs.json`, `/sys/quarantine/` | `bigos.register_threat`, `bigos.infect_file`, `bigos.set_system_glitched`, `ThreatDetected`, `ThreatResolved` |
 | **BigMonitor 97** | `bigmonitor` | Memória (tempo real) | `bigos.spawn_process`, `bigos.kill_process`, `bigos.set_resource_stress`, `SystemOverloaded`, `ProcessKilled` |
+| **BigAmp 97** | `bigamp` | `/home/usuario/musicas/*.bmusic` | `bigos.play_music`, `bigos.stop_music`, `MusicStarted`, `MusicStopped`, `MusicCueTriggered`, formato `.bmusic` |
 | **Painel de Controle** | `bigstyle` | `/sys/appearance.json` | `AppearanceChanged` |
 | **Assistente Big** | `big-assistant` | — | `bigos.big_say`, `BigSummoned`, `BigCommentRequested` |
 
@@ -380,6 +384,23 @@ bigos.set_resource_stress("vazamento_oculto", 40.0, 12288)
 
 ---
 
+### 2.9. BigAmp 97 (Controle de Música por Mods)
+
+Permite que scripts em `./mods/` iniciem trilhas chiptune `.bmusic` do VFS ou interrompam a reprodução em momentos-chave da história:
+
+- `bigos.play_music(vfs_path)`: abre o **BigAmp 97** e inicia imediatamente a faixa `.bmusic` informada (ex: `"/home/usuario/musicas/transmissao_canal09.bmusic"`), disparando `MusicStarted`.
+- `bigos.stop_music()`: interrompe a reprodução atual e dispara `MusicStopped`.
+
+```lua
+bigos.on_event("FileUnlocked", function(data)
+    if data.path == "/sys/.segredo" then
+        bigos.play_music("/home/usuario/musicas/transmissao_canal09.bmusic")
+    end
+end)
+```
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -452,6 +473,13 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `ProcessKilled` | `pid`, `process_name`, `was_narrative` (`bool`) | Ao finalizar um processo no BigMonitor 97 ou via `bigos.kill_process`. |
 | `ProcessKillBlocked` | `pid`, `process_name` | Ao tentar finalizar um processo vital protegido pelo kernel (ex: `big_assistant.exe`). |
 
+### BigAmp 97 (Áudio Chiptune)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `MusicStarted` | `track_path`, `title` | Ao iniciar a reprodução de um arquivo `.bmusic` no BigAmp 97. |
+| `MusicStopped` | `track_path`, `title` | Ao parar a reprodução no BigAmp 97 ou via `bigos.stop_music()`. |
+| `MusicCueTriggered` | `track_path`, `title`, `cue_id`, `step`, `payload` | Quando a música atinge um `cue` declarativo ou `music.emit_cue(...)` em `on_step`. |
+
 ---
 
 ## 4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)
@@ -511,7 +539,85 @@ Se um arquivo `.bgame` contiver erro de sintaxe ou falhar em `on_init`, `on_upda
 
 ---
 
-## 5. Exemplos Completos de Integração Multi-App
+## 5. BigAmp 97 — Chiptunes Programáveis `.bmusic` (`music.*`)
+
+O **BigAmp 97** (`src/apps/music_player.rs` + `src/kernel/audio.rs`) é um tocador retrô estilo Winamp 2.x com **sintetizador chiptune 8-bit em tempo real** (PCM 44.1 kHz via `rodio`, com fallback visual automático em ambientes sem placa de som) e analisador de espectro de 16 bandas.
+
+### Como abrir ou editar uma faixa `.bmusic`
+- **Menu Iniciar -> Programas -> BigAmp 97** (lista automaticamente todas as faixas `.bmusic` em `/home/usuario/musicas/` e `/home/usuario/downloads/`).
+- **Duplo clique** em qualquer arquivo `.bmusic` (tag `[MUS]`) no **Explorador de Arquivos**.
+- **Edição ao vivo**: clique em **`Editar Lua`** dentro do BigAmp 97 para abrir a partitura no **Bloco de Notas**, salve e clique em **`Recarregar`** para ouvir na hora!
+
+### Estrutura de um Arquivo `.bmusic`
+
+Um arquivo `.bmusic` é um script Lua sandboxed que retorna uma tabela (`return { ... }`):
+
+| Campo | Tipo | Padrão / Observação |
+| :--- | :--- | :--- |
+| `title` | `string` | Título exibido no visor LCD do BigAmp 97. |
+| `artist` | `string` | Artista fictício exibido no visor. |
+| `bpm` | `number` | Andamento em batidas por minuto (`40` a `280`, padrão `120`). |
+| `steps_per_beat` | `number` | Subdivisão por batida (`1` a `8`, padrão `4` = semicolcheias). |
+| `loop_track` | `boolean` | Se `true` *(padrão)*, repete a faixa continuamente. |
+| `channels` | `table[]` | Canais polifônicos simultâneos (`wave`, `volume`, `notes`). |
+| `cues` | `table[]` | Gatilhos narrativos declarativos por passo (`step`, `event`/`cue_id`, `payload`/`message`, `big_say?`). |
+| `on_step` | `function(step, total_steps)` | Callback Lua opcional para gerar gatilhos dinamicamente com `music.emit_cue(cue_id, payload?)` e `music.big_comment(texto)`. |
+
+#### Formas de Onda (`wave`) e Notação Musical (`notes`)
+- **Ondas**: `"square"` (lead/melodia NES), `"triangle"` (baixo clássico), `"saw"` (synthwave), `"sine"` (tom puro), `"noise"` (percussão 8-bit via LFSR).
+- **Tokens em `notes`**:
+  - Nota musical: `"C0"` até `"B8"`, com sustenido (`"F#4"`) ou bemol (`"Bb3"`), afinado em `A4 = 440 Hz`.
+  - Pausa: `"-"` ou `"."`.
+  - Sustentar a nota anterior: `"~"` ou `"_"`.
+  - Tabela com duração: `{ note = "C5", dur = 4 }`.
+
+```lua
+-- Exemplo: /home/usuario/musicas/transmissao_canal09.bmusic
+return {
+    title = "Transmissao Canal 09 (Sinal)",
+    artist = "Operador Zero",
+    bpm = 116,
+    steps_per_beat = 4,
+    loop_track = true,
+    channels = {
+        {
+            wave = "square",
+            volume = 0.30,
+            notes = {
+                "D4", "-", "F4", "-", "A4", "-", "G4", "-",
+                "F4", "-", "E4", "-", "D4", "~", "-", "-",
+                "A5", "-", "D5", "-", "A5", "-", "D5", "-"
+            }
+        },
+        {
+            wave = "triangle",
+            volume = 0.45,
+            notes = {
+                "D2", "~", "D2", "-", "A2", "~", "A2", "-",
+                "D2", "~", "A2", "-", "D2", "~", "-", "-",
+                "Bb2", "~", "Bb2", "-", "A2", "~", "A2", "-"
+            }
+        }
+    },
+    cues = {
+        {
+            step = 16,
+            event = "frequencia_oculta",
+            payload = "COORDS: /sys/.segredo // CHAVE=bigos95",
+            big_say = "Espera ai... voce ouviu esse bipe agudo no meio da faixa?"
+        }
+    },
+    on_step = function(step, total)
+        if step == total - 1 then
+            music.emit_cue("fim_da_transmissao", "loop_completo")
+        end
+    end
+}
+```
+
+---
+
+## 6. Exemplos Completos de Integração Multi-App
 
 ### 5.1. BigoBrowser + BigArcade + BigMail
 

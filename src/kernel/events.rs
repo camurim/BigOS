@@ -13,6 +13,7 @@ pub enum SystemCommand {
     OpenFile(String),
     OpenFileManagerAt(String),
     RunBgame(String),
+    PlayMusic(String),
     CloseWindow(WindowId),
     FocusWindow(WindowId),
     ToggleMinimizeWindow(WindowId),
@@ -175,6 +176,21 @@ pub enum KernelEvent {
     ProcessKillBlocked {
         pid: u32,
         process_name: String,
+    },
+    MusicStarted {
+        track_path: String,
+        title: String,
+    },
+    MusicStopped {
+        track_path: String,
+        title: String,
+    },
+    MusicCueTriggered {
+        track_path: String,
+        title: String,
+        cue_id: String,
+        step: u32,
+        payload: String,
     },
     FactoryResetRequested,
 }

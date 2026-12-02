@@ -630,6 +630,24 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::MusicStarted { title, .. } => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        format!(
+                            "Bips de 8 bits no BigAmp 97 ('{title}')?! Nao tinha nada mais moderno nao? ...Ta, ate que a batida e boa."
+                        ),
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::MusicCueTriggered { cue_id, .. } => {
+                    self.say(
+                        BigMood::Surpreso,
+                        format!(
+                            "Ei... voce ouviu esse sinal estranho ('{cue_id}') no meio da musica? Tem alguma coisa escondida nessa faixa!"
+                        ),
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }

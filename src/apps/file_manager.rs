@@ -125,6 +125,8 @@ impl FileManagerState {
                         " [BLOQUEADO]"
                     } else if entry.name.ends_with(".bgame") {
                         " [GAME]"
+                    } else if entry.name.ends_with(".bmusic") {
+                        " [MUS]"
                     } else if perms.readonly {
                         " [RO]"
                     } else {
@@ -167,6 +169,8 @@ impl FileManagerState {
                                     self.status_msg = None;
                                     if entry.name.ends_with(".bgame") {
                                         kernel.dispatch(SystemCommand::RunBgame(entry.path));
+                                    } else if entry.name.ends_with(".bmusic") {
+                                        kernel.dispatch(SystemCommand::PlayMusic(entry.path));
                                     } else {
                                         kernel.dispatch(SystemCommand::OpenFile(entry.path));
                                     }

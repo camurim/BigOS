@@ -9,6 +9,7 @@ local anomalia_av_disparada = false
 local anomalia_av_curada = false
 local sobrecarga_bww_disparada = false
 local sobrecarga_bww_resolvida = false
+local sinal_audio_decodificado = false
 
 bigos.log("[MOD] eventos.lua ativo — monitorando BigMail, Terminal, BigDefender 97 e BigMonitor 97...")
 
@@ -251,6 +252,29 @@ bigos.on_event("ProcessKilled", function(data)
         bigos.alert(
             "BIGMONITOR 97 // DUMP DE MEMORIA",
             "O encerramento de 'leak_sys_segredo.exe' revelou uma pista!\nSalvo em /home/usuario/pista_processo.txt."
+        )
+    end
+end)
+
+-- ============================================================================
+-- Arco Narrativo BigAmp 97: Sinal Oculto em Chiptune (.bmusic)
+-- ============================================================================
+
+bigos.on_event("MusicCueTriggered", function(data)
+    if data.cue_id == "frequencia_oculta" and not sinal_audio_decodificado then
+        sinal_audio_decodificado = true
+
+        bigos.vfs_write(
+            "/home/usuario/sinal_audio_decodificado.txt",
+            "=== SINAL DE AUDIO DECODIFICADO (BIGAMP 97) ===\n\n" ..
+            "Faixa: " .. tostring(data.title) .. "\n" ..
+            "Passo: " .. tostring(data.step) .. "\n" ..
+            "Payload interceptado: " .. tostring(data.payload) .. "\n"
+        )
+
+        bigos.alert(
+            "BIGAMP 97 // SINAL OCULTO DETECTADO",
+            "Uma transmissao oculta foi extraida da faixa '" .. tostring(data.title) .. "'!\nSalvo em /home/usuario/sinal_audio_decodificado.txt."
         )
     end
 end)

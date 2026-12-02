@@ -1,5 +1,6 @@
 pub mod antivirus;
 pub mod apps_registry;
+pub mod audio;
 pub mod bww;
 pub mod config;
 pub mod events;
@@ -10,6 +11,7 @@ pub mod scripting;
 pub mod vfs;
 
 use antivirus::{AntivirusDatabase, ThreatDefinition, AV_DEFS_VFS_PATH, QUARANTINE_VFS_DIR};
+use audio::ChiptuneEngine;
 use apps_registry::{
     BbsRepository, DownloadableItem, GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH,
     INSTALLED_APPS_VFS_PATH,
@@ -37,6 +39,7 @@ pub struct BigKernel {
     pub games_save: GamesSaveData,
     pub antivirus: AntivirusDatabase,
     pub resources: SystemResources,
+    pub audio: ChiptuneEngine,
     pub bbs_repo: BbsRepository,
     pub bww: BwwRegistry,
     pub scheduled_emails: Vec<ScheduledEmail>,
@@ -91,6 +94,7 @@ impl BigKernel {
             games_save,
             antivirus,
             resources: SystemResources::new(),
+            audio: ChiptuneEngine::new(),
             bbs_repo: BbsRepository::default_seeded(),
             bww: BwwRegistry::default_seeded(),
             scheduled_emails: Vec::new(),
@@ -406,6 +410,54 @@ impl BigKernel {
     pub fn update_resources(&mut self, dt_secs: f64) {
         self.resources.update(dt_secs, self.processes.windows());
         self.check_resource_load_transitions();
+    }
+
+    /// Carrega e inicia a reprodução de um arquivo `.bmusic` armazenado no VFS.
+    pub fn play_music_file(&mut self, vfs_path: &str) -> Result<String, String> {
+        let normalized = VirtualFileSystem::normalize_path("/", vfs_path);
+        let source = self
+            .vfs
+            .read_file(&normalized)
+            .map_err(|e| format!("Falha ao ler '{normalized}': {e}"))?;
+        let title = self.audio.load_and_play(&source, &normalized)?;
+        self.system_log
+            .push(format!("[AUD]  BigAmp 97 tocando '{title}' ({normalized})."));
+        self.events.emit(KernelEvent::MusicStarted {
+            track_path: normalized,
+            title: title.clone(),
+        });
+        Ok(title)
+    }
+
+    /// Para a reprodução atual no BigAmp 97 e emite `MusicStopped` se estava tocando.
+    pub fn stop_music(&mut self) {
+        if let Some((track_path, title)) = self.audio.stop() {
+            self.system_log
+                .push(format!("[AUD]  BigAmp 97 parado: '{title}'."));
+            self.events.emit(KernelEvent::MusicStopped { track_path, title });
+        }
+    }
+
+    /// Atualiza o motor de áudio chiptune e emite no `EventBus` os cues disparados pela música.
+    pub fn update_audio(&mut self, dt_secs: f64) {
+        let cues = self.audio.tick(dt_secs);
+        for cue in cues {
+            self.system_log.push(format!(
+                "[AUD]  Cue narrativo '{}' no passo {} de '{}'",
+                cue.cue_id, cue.step, cue.title
+            ));
+            if let Some(comment) = cue.big_say {
+                self.events
+                    .emit(KernelEvent::BigCommentRequested { text: comment });
+            }
+            self.events.emit(KernelEvent::MusicCueTriggered {
+                track_path: cue.track_path,
+                title: cue.title,
+                cue_id: cue.cue_id,
+                step: cue.step,
+                payload: cue.payload,
+            });
+        }
     }
 
     /// Tenta finalizar um processo pelo PID a partir do BigMonitor 97.
@@ -818,6 +870,17 @@ impl BigKernel {
                         window_id: id,
                         app,
                     });
+                }
+                SystemCommand::PlayMusic(path) => {
+                    let id = self.processes.spawn(AppKind::MusicPlayer);
+                    self.events.emit(KernelEvent::AppOpened {
+                        window_id: id,
+                        app: AppKind::MusicPlayer,
+                    });
+                    if let Err(err) = self.play_music_file(&path) {
+                        self.system_log
+                            .push(format!("[AUD]  Erro ao abrir '{path}': {err}"));
+                    }
                 }
                 SystemCommand::RequestShutdown => {
                     self.system_log

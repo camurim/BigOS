@@ -262,6 +262,13 @@ impl VirtualFileSystem {
             Permissions::default(),
         );
 
+        // /home/usuario/musicas/ - faixas chiptune programáveis (.bmusic) para o BigAmp 97
+        let _ = vfs.create_dir(crate::kernel::audio::MUSICS_VFS_DIR);
+        for (filename, content) in crate::kernel::audio::default_bmusic_files() {
+            let path = format!("{}/{filename}", crate::kernel::audio::MUSICS_VFS_DIR);
+            let _ = vfs.insert_file_raw(&path, content, "usuario", Permissions::default());
+        }
+
         // /sys - arquivos de sistema e segredo oculto + travado
         let _ = vfs.insert_file_raw(
             "/sys/bigos.conf",
