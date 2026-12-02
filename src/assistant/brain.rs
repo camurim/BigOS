@@ -648,6 +648,52 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::DevChallengeOpened { tool, .. } if tool == "BigASM" => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Mexendo direto nos registradores do Big86? Corajoso... ou inconsequente. Nao queime o chip.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::DevChallengeOpened { tool, .. } if tool == "BigFlow" => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Arrastar caixinhas coloridas e praticamente jardim de infancia da computacao, mas pelo menos voce nao erra ponto-e-virgula.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::DevChallengeOpened { tool, .. } if tool == "BigBASIC" => {
+                    self.say(
+                        BigMood::Ranzinza,
+                        "Numeros de linha 10, 20, 30... Que nostalgia. So nao esqueca de deixar espaco caso precise enfiar uma linha 15 no meio.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::DevChallengeOpened { tool, .. } if tool == "BigRAD" => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Montando paineis no BigStudio RAD? So nao faca um 'while true do end' no botao, por favor.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::DevChallengeFailed { reason, .. }
+                    if reason.contains("Loop infinito") || reason.contains("TIMEOUT") =>
+                {
+                    self.adjust_patience(-10);
+                    self.say(
+                        BigMood::Irritado,
+                        "Parabens, voce criou um aquecedor de ambiente. Seu codigo entrou em loop infinito!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::DevChallengeSolved { .. } => {
+                    self.adjust_patience(8);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Nada mal. O sinal estabilizou e voce nao fritou a placa-mae.",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -983,5 +1029,42 @@ mod tests {
         }]);
         assert_eq!(brain.humor, BigMood::Sarcastico);
         assert!(brain.current_speech.contains("filhotes no disco"));
+    }
+
+    #[test]
+    fn reacts_to_dev_challenge_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::DevChallengeOpened {
+            challenge_id: "asm_01_filtro_modem".to_string(),
+            tool: "BigASM".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("Big86"));
+
+        brain.on_events(&[KernelEvent::DevChallengeOpened {
+            challenge_id: "flow_01_filtro_spam".to_string(),
+            tool: "BigFlow".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("jardim de infancia"));
+
+        brain.on_events(&[KernelEvent::DevChallengeOpened {
+            challenge_id: "basic_01_decodificador".to_string(),
+            tool: "BigBASIC".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("linha 15"));
+
+        brain.on_events(&[KernelEvent::DevChallengeFailed {
+            challenge_id: "asm_01_filtro_modem".to_string(),
+            reason: "TIMEOUT DE CICLO: Loop infinito detectado no chip Big86".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("aquecedor de ambiente"));
+
+        brain.on_events(&[KernelEvent::DevChallengeSolved {
+            challenge_id: "asm_01_filtro_modem".to_string(),
+            lines_used: 7,
+            cycles_used: 34,
+        }]);
+        assert!(brain.current_speech.contains("placa-mae"));
     }
 }

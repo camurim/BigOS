@@ -1,8 +1,11 @@
 pub mod antivirus;
 pub mod apps_registry;
 pub mod audio;
+pub mod big_asm;
+pub mod big_basic;
 pub mod bww;
 pub mod config;
+pub mod dev_challenges;
 pub mod events;
 pub mod mail;
 pub mod process;
@@ -18,6 +21,7 @@ use apps_registry::{
 };
 use bww::{BwwPage, BwwRegistry};
 use config::{SystemAppearance, APPEARANCE_VFS_PATH};
+use dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType, DEV_PROGRESS_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
 use mail::{EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
 use process::{AppKind, ProcessManager, WindowId};
@@ -38,6 +42,8 @@ pub struct BigKernel {
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
     pub antivirus: AntivirusDatabase,
+    pub dev_challenges: DevChallengesRegistry,
+    pub pending_dev_challenge: Option<String>,
     pub resources: SystemResources,
     pub audio: ChiptuneEngine,
     pub bbs_repo: BbsRepository,
@@ -83,6 +89,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| AntivirusDatabase::from_json(&json).ok())
             .unwrap_or_default();
+        let dev_challenges = vfs
+            .read_file(DEV_PROGRESS_VFS_PATH)
+            .ok()
+            .and_then(|json| DevChallengesRegistry::from_json(&json).ok())
+            .unwrap_or_default();
 
         let mut kernel = Self {
             events: EventBus::new(),
@@ -93,6 +104,8 @@ impl BigKernel {
             installed_apps,
             games_save,
             antivirus,
+            dev_challenges,
+            pending_dev_challenge: None,
             resources: SystemResources::new(),
             audio: ChiptuneEngine::new(),
             bbs_repo: BbsRepository::default_seeded(),
@@ -554,6 +567,69 @@ impl BigKernel {
         if let Ok(json) = self.games_save.to_json() {
             let _ = self.vfs.write_system_file(GAMES_SAVE_VFS_PATH, &json);
         }
+    }
+
+    /// Persiste `/sys/dev_progress.json` no VFS.
+    pub fn save_dev_progress(&mut self) {
+        if let Ok(json) = self.dev_challenges.to_json() {
+            let _ = self.vfs.write_system_file(DEV_PROGRESS_VFS_PATH, &json);
+        }
+    }
+
+    /// Marca um desafio do BigDev Studio como resolvido, persiste e emite `DevChallengeSolved`.
+    pub fn solve_dev_challenge(
+        &mut self,
+        challenge_id: &str,
+        lines_used: usize,
+        cycles_used: usize,
+        code: &str,
+    ) {
+        self.dev_challenges
+            .mark_solved(challenge_id, lines_used, cycles_used, code);
+        self.save_dev_progress();
+        self.system_log.push(format!(
+            "[DEV]  Desafio '{challenge_id}' resolvido ({lines_used} linhas, {cycles_used} ciclos)."
+        ));
+        self.events.emit(KernelEvent::DevChallengeSolved {
+            challenge_id: challenge_id.to_string(),
+            lines_used,
+            cycles_used,
+        });
+    }
+
+    /// Desbloqueia uma ferramenta do BigDev Studio (`BigFlow`, `BigBasic`, `BigRad`, `BigAsm`).
+    pub fn unlock_dev_tool(&mut self, tool: DevToolType) -> bool {
+        self.install_app("bigdev");
+        let is_new = self.install_app(tool.app_id());
+        self.system_log.push(format!(
+            "[DEV]  Ferramenta '{}' desbloqueada no BigDev Studio.",
+            tool.label()
+        ));
+        is_new
+    }
+
+    /// Registra dinamicamente um novo desafio no BigDev Studio (ex: via Lua).
+    pub fn register_dev_challenge(&mut self, challenge: DevChallenge) {
+        self.system_log.push(format!(
+            "[DEV]  Novo desafio registrado: '{}' ({}).",
+            challenge.id,
+            challenge.required_tool.as_str()
+        ));
+        self.dev_challenges.register_challenge(challenge);
+        self.save_dev_progress();
+    }
+
+    /// Abre o BigDev Studio já focado em um desafio específico.
+    pub fn open_dev_challenge(&mut self, challenge_id: &str) {
+        if let Some(tool) = self
+            .dev_challenges
+            .get(challenge_id)
+            .map(|c| c.required_tool)
+        {
+            self.unlock_dev_tool(tool);
+        }
+        self.pending_dev_challenge = Some(challenge_id.to_string());
+        self.dispatch(SystemCommand::OpenApp(AppKind::BigDev));
     }
 
     pub fn record_game_score(&mut self, game_id: &str, score: u32, level: u32) {

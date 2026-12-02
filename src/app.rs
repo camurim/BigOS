@@ -10,6 +10,7 @@ use crate::kernel::apps_registry::{
     GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH, INSTALLED_APPS_VFS_PATH,
 };
 use crate::kernel::config::{SystemAppearance, APPEARANCE_VFS_PATH};
+use crate::kernel::dev_challenges::{DevChallengesRegistry, DEV_PROGRESS_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
 use crate::kernel::BigKernel;
@@ -53,7 +54,7 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None, None, None);
+        let app = Self::build_fresh_session(false, None, None, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
@@ -64,6 +65,7 @@ impl BigOsApp {
         persisted_apps: Option<InstalledAppsRegistry>,
         persisted_games: Option<GamesSaveData>,
         persisted_antivirus: Option<AntivirusDatabase>,
+        persisted_dev: Option<DevChallengesRegistry>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -91,6 +93,12 @@ impl BigOsApp {
                 let _ = kernel.vfs.write_system_file(AV_DEFS_VFS_PATH, &json);
             }
             kernel.antivirus = saved_av;
+        }
+        if let Some(saved_dev) = persisted_dev {
+            if let Ok(json) = saved_dev.to_json() {
+                let _ = kernel.vfs.write_system_file(DEV_PROGRESS_VFS_PATH, &json);
+            }
+            kernel.dev_challenges = saved_dev;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -170,6 +178,13 @@ impl BigOsApp {
             .ok()
             .and_then(|json| AntivirusDatabase::from_json(&json).ok())
             .or_else(|| Some(self.kernel.antivirus.clone()));
+        let saved_dev = self
+            .kernel
+            .vfs
+            .read_file(DEV_PROGRESS_VFS_PATH)
+            .ok()
+            .and_then(|json| DevChallengesRegistry::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.dev_challenges.clone()));
 
         *self = Self::build_fresh_session(
             true,
@@ -177,6 +192,7 @@ impl BigOsApp {
             saved_apps,
             saved_games,
             saved_av,
+            saved_dev,
         );
         apply_appearance(ctx, &self.kernel.appearance);
     }
@@ -184,7 +200,7 @@ impl BigOsApp {
     fn factory_reset_session(&mut self, ctx: &Context) {
         // Restaura completamente o computador ao estado original de fábrica,
         // descartando todas as personalizações, apps instalados, saves, VFS e AV.
-        *self = Self::build_fresh_session(false, None, None, None, None);
+        *self = Self::build_fresh_session(false, None, None, None, None, None);
         self.kernel.system_log.push(
             "[BOOT] Restauracao de fabrica concluida: sistema restaurado ao estado original."
                 .to_string(),
@@ -276,6 +292,29 @@ fn apply_script_actions(
             }
             ScriptAction::StopMusic => {
                 kernel.stop_music();
+            }
+            ScriptAction::UnlockApp(app_id) => {
+                kernel.install_app(&app_id);
+            }
+            ScriptAction::UnlockDevTool(tool) => {
+                if kernel.unlock_dev_tool(tool) {
+                    let id = *next_alert_id;
+                    *next_alert_id += 1;
+                    alerts.push(RetroAlert {
+                        id,
+                        title: "BIGDEV STUDIO // NOVA FERRAMENTA".to_string(),
+                        message: format!(
+                            "A ferramenta '{}' foi desbloqueada no BigDev Studio!",
+                            tool.label()
+                        ),
+                    });
+                }
+            }
+            ScriptAction::RegisterDevChallenge(challenge) => {
+                kernel.register_dev_challenge(challenge);
+            }
+            ScriptAction::OpenDevChallenge(challenge_id) => {
+                kernel.open_dev_challenge(&challenge_id);
             }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
@@ -474,6 +513,7 @@ impl eframe::App for BigOsApp {
 
             if let Some(engine) = self.scripts.as_mut() {
                 engine.sync_games_save(&self.kernel.games_save);
+                engine.sync_dev_challenges(&self.kernel.dev_challenges);
                 let actions = engine.on_events(&frame_events);
                 apply_script_actions(
                     actions,

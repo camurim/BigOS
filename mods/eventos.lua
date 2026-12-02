@@ -10,6 +10,8 @@ local anomalia_av_curada = false
 local sobrecarga_bww_disparada = false
 local sobrecarga_bww_resolvida = false
 local sinal_audio_decodificado = false
+local desafio_mod_lancado = false
+local desafio_mod_concluido = false
 
 bigos.log("[MOD] eventos.lua ativo — monitorando BigMail, Terminal, BigDefender 97 e BigMonitor 97...")
 
@@ -275,6 +277,53 @@ bigos.on_event("MusicCueTriggered", function(data)
         bigos.alert(
             "BIGAMP 97 // SINAL OCULTO DETECTADO",
             "Uma transmissao oculta foi extraida da faixa '" .. tostring(data.title) .. "'!\nSalvo em /home/usuario/sinal_audio_decodificado.txt."
+        )
+    end
+end)
+
+-- ============================================================================
+-- Arco Narrativo BigDev Studio: Desafio Dinamico ao ler e-mail ou acessar /sys
+-- ============================================================================
+
+local function acionar_desafio_decodificador_canal09()
+    if desafio_mod_lancado then
+        return
+    end
+    desafio_mod_lancado = true
+
+    -- Desbloqueia BigBASIC e registra um desafio dinamico exclusivo desta missao
+    bigos.unlock_dev_tool("BigBasic")
+    bigos.register_dev_challenge({
+        id = "mod_decodificador_canal09",
+        title = "Missao Canal 09: Decodificador +10 (BigBASIC)",
+        briefing = "Voce interceptou um pacote encriptado do Canal 09!\nSome 10 a cada numero recebido em IN e envie para OUT.",
+        tool = "BigBasic",
+        input = { 5, 12, -3, 20 },
+        expected_output = { 15, 22, 7, 30 },
+        starter_code = "10 LER X\n20 ' Some 10 em X aqui\n30 ENVIAR X\n40 IRPARA 10\n",
+        manual_hint = "Substitua a linha 20 por: 20 LET X = X + 10"
+    })
+    bigos.open_dev_challenge("mod_decodificador_canal09")
+end
+
+bigos.on_event("EmailRead", function(data)
+    if data.id == "op_zero_02" then
+        acionar_desafio_decodificador_canal09()
+    end
+end)
+
+bigos.on_event("DevChallengeSolved", function(data)
+    if data.challenge_id == "mod_decodificador_canal09" and not desafio_mod_concluido then
+        desafio_mod_concluido = true
+        bigos.vfs_write(
+            "/home/usuario/downloads/chave_mestra_canal09.txt",
+            "=== CHAVE MESTRA DO CANAL 09 ===\n\n" ..
+            "Desafio resolvido em " .. tostring(data.lines_used) .. " linhas!\n" ..
+            "CHAVE_MESTRA=BIGOS-97-DEV-MASTER\n"
+        )
+        bigos.big_say(
+            "Uau! Voce resolveu o decodificador do Canal 09 no BigDev Studio e liberou 'chave_mestra_canal09.txt' nos downloads!",
+            "Surpreso"
         )
     end
 end)

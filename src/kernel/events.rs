@@ -192,6 +192,19 @@ pub enum KernelEvent {
         step: u32,
         payload: String,
     },
+    DevChallengeOpened {
+        challenge_id: String,
+        tool: String,
+    },
+    DevChallengeSolved {
+        challenge_id: String,
+        lines_used: usize,
+        cycles_used: usize,
+    },
+    DevChallengeFailed {
+        challenge_id: String,
+        reason: String,
+    },
     FactoryResetRequested,
 }
 

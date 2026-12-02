@@ -1,7 +1,11 @@
 pub mod antivirus;
 pub mod arcade_runtime;
 pub mod bbs_client;
+pub mod big_dev;
 pub mod browser;
+pub mod dev_basic;
+pub mod dev_flow;
+pub mod dev_rad;
 pub mod file_manager;
 pub mod games;
 pub mod mail_client;
@@ -18,6 +22,7 @@ use egui::{RichText, Ui, Vec2};
 use crate::apps::antivirus::AntivirusState;
 use crate::apps::arcade_runtime::BigArcadeState;
 use crate::apps::bbs_client::BbsClientState;
+use crate::apps::big_dev::BigDevState;
 use crate::apps::browser::BigoBrowserState;
 use crate::apps::file_manager::FileManagerState;
 use crate::apps::games::minesweeper::MinesweeperState;
@@ -49,6 +54,7 @@ pub struct AppRegistry {
     antiviruses: HashMap<WindowId, AntivirusState>,
     resource_monitors: HashMap<WindowId, ResourceMonitorState>,
     music_players: HashMap<WindowId, MusicPlayerState>,
+    big_devs: HashMap<WindowId, BigDevState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -67,6 +73,7 @@ impl AppRegistry {
             self.antiviruses.remove(id);
             self.resource_monitors.remove(id);
             self.music_players.remove(id);
+            self.big_devs.remove(id);
             self.settings.remove(id);
         }
     }
@@ -143,6 +150,10 @@ impl AppRegistry {
             }
             AppKind::MusicPlayer => {
                 let state = self.music_players.entry(window_id).or_default();
+                state.show(ui, kernel);
+            }
+            AppKind::BigDev => {
+                let state = self.big_devs.entry(window_id).or_default();
                 state.show(ui, kernel);
             }
             AppKind::Assistant => {

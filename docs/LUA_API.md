@@ -72,6 +72,7 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | **BigDefender 97** | `bigdefender` | `/sys/av_defs.json`, `/sys/quarantine/` | `bigos.register_threat`, `bigos.infect_file`, `bigos.set_system_glitched`, `ThreatDetected`, `ThreatResolved` |
 | **BigMonitor 97** | `bigmonitor` | Memória (tempo real) | `bigos.spawn_process`, `bigos.kill_process`, `bigos.set_resource_stress`, `SystemOverloaded`, `ProcessKilled` |
 | **BigAmp 97** | `bigamp` | `/home/usuario/musicas/*.bmusic` | `bigos.play_music`, `bigos.stop_music`, `MusicStarted`, `MusicStopped`, `MusicCueTriggered`, formato `.bmusic` |
+| **BigDev Studio** | `bigdev` | `/sys/dev_progress.json` | `bigos.unlock_dev_tool`, `bigos.register_dev_challenge`, `bigos.open_dev_challenge`, `bigos.is_challenge_solved`, `DevChallengeSolved` |
 | **Painel de Controle** | `bigstyle` | `/sys/appearance.json` | `AppearanceChanged` |
 | **Assistente Big** | `big-assistant` | — | `bigos.big_say`, `BigSummoned`, `BigCommentRequested` |
 
@@ -401,6 +402,20 @@ end)
 
 ---
 
+### 2.10. BigDev Studio (Desafios de Programação: BigFlow 97, BigBASIC, BigStudio RAD e BigASM)
+
+Permite que mods em `./mods/` desbloqueiem ferramentas de programação, registrem desafios dinâmicos e abram a IDE em momentos-chave da história:
+
+- `bigos.unlock_app(app_id)`: instala/desbloqueia qualquer aplicativo ou módulo no `InstalledAppsRegistry`.
+- `bigos.unlock_dev_tool(tool_name)`: desbloqueia `"BigFlow"`, `"BigBasic"`, `"BigRad"` ou `"BigAsm"` no **BigDev Studio** e exibe alerta retrô ao jogador.
+- `bigos.register_dev_challenge(tabela_desafio)`: registra/atualiza um desafio com `id`, `title`, `briefing`, `tool`, `input`, `expected_output`, `starter_code` e `manual_hint`.
+- `bigos.open_dev_challenge(challenge_id)`: abre imediatamente o **BigDev Studio** já carregado no desafio e na ferramenta correspondente.
+- `bigos.is_challenge_solved(challenge_id) -> boolean`: consulta se o jogador já concluiu o desafio (persistido em `/sys/dev_progress.json`).
+
+> **Sandbox do BigStudio RAD (`form.*`)**: os handlers `function on_click() ... end` têm acesso a `form.read_in()`, `form.write_out(val)`, `form.set_display(texto)` e `form.set_led(bool)`, com proteção contra loop infinito via `lua.set_hook` (tanto no **BigBASIC** quanto no **BigStudio RAD**).
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -479,6 +494,13 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `MusicStarted` | `track_path`, `title` | Ao iniciar a reprodução de um arquivo `.bmusic` no BigAmp 97. |
 | `MusicStopped` | `track_path`, `title` | Ao parar a reprodução no BigAmp 97 ou via `bigos.stop_music()`. |
 | `MusicCueTriggered` | `track_path`, `title`, `cue_id`, `step`, `payload` | Quando a música atinge um `cue` declarativo ou `music.emit_cue(...)` em `on_step`. |
+
+### BigDev Studio (Desafios de Programação)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `DevChallengeOpened` | `challenge_id`, `tool` (`"BigFlow"`, `"BigBASIC"`, `"BigRAD"`, `"BigASM"`) | Ao abrir o BigDev Studio ou alternar de desafio/ferramenta. |
+| `DevChallengeSolved` | `challenge_id`, `lines_used`, `cycles_used` | Ao validar com sucesso a sequência `expected_output` em qualquer modo. |
+| `DevChallengeFailed` | `challenge_id`, `reason` | Ao ocorrer erro de sintaxe, divergência de saída ou timeout de loop infinito. |
 
 ---
 

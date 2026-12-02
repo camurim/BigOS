@@ -126,10 +126,22 @@ pub struct DownloadableItem {
 }
 
 /// Registro persistente de aplicativos instalados no BigOS (`/sys/installed_apps.json`).
-/// Aplicativos como `bigobrowser` começam não instalados até serem baixados e instalados via BBBS.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Aplicativos como `bigobrowser` começam não instalados até serem baixados e instalados via BBBS,
+/// enquanto ferramentas base como `bigdev` já vêm pré-instaladas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledAppsRegistry {
     pub installed: BTreeSet<String>,
+}
+
+impl Default for InstalledAppsRegistry {
+    fn default() -> Self {
+        let mut installed = BTreeSet::new();
+        installed.insert("bigdev".to_string());
+        installed.insert("bigdev_flow".to_string());
+        installed.insert("bigdev_rad".to_string());
+        installed.insert("bigdev_asm".to_string());
+        Self { installed }
+    }
 }
 
 impl InstalledAppsRegistry {
@@ -245,6 +257,21 @@ impl BbsRepository {
                                       Bigode Bulletin Board System — 14400 bps!\n"
                         .to_string(),
                     unlocks_app: None,
+                },
+                DownloadableItem {
+                    id: "bigbasic_sdk".to_string(),
+                    category: BbsCategory::Utilities,
+                    filename: "bigbasic_97_setup.exe".to_string(),
+                    size_kb: 240,
+                    description: "Modulo BigBASIC 97 para o BigDev Studio (BASIC com numeros de linha)."
+                        .to_string(),
+                    target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/bigbasic_97_setup.exe"),
+                    payload_content: "#!/bigos/installer\n\
+                                      APP_ID=bigdev_basic\n\
+                                      VERSION=1.0\n\
+                                      TITLE=BigBASIC 97 SDK\n"
+                        .to_string(),
+                    unlocks_app: Some("bigdev_basic".to_string()),
                 },
                 DownloadableItem {
                     id: "big_mines_installer".to_string(),

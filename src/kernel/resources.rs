@@ -598,6 +598,7 @@ fn app_resource_profile(app: &AppKind) -> (f32, u32, f32, f32) {
         AppKind::Antivirus => (2.4, 3_328, 8.0, 0.0),
         AppKind::ResourceMonitor => (1.3, 1_664, 0.5, 0.0),
         AppKind::MusicPlayer => (1.6, 1_920, 0.5, 0.0),
+        AppKind::BigDev => (2.2, 3_584, 2.0, 0.0),
         AppKind::Settings => (0.9, 1_408, 0.5, 0.0),
         AppKind::Assistant => (1.2, 1_024, 0.0, 0.0),
         AppKind::About => (0.4, 768, 0.0, 0.0),

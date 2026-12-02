@@ -3,11 +3,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, LuaOptions, RegistryKey, StdLib, Table};
+use mlua::{Function, HookTriggers, Lua, LuaOptions, RegistryKey, StdLib, Table, VmState};
 
 use crate::kernel::antivirus::{ThreatDefinition, ThreatSeverity};
 use crate::kernel::apps_registry::{BbsCategory, DownloadableItem, GamesSaveData};
 use crate::kernel::bww::{BwwBlock, BwwPage};
+use crate::kernel::dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType};
 use crate::kernel::events::KernelEvent;
 use crate::kernel::mail::{
     EmailAttachment, EmailMessage, MailFolder, ReplyChoice, DOWNLOADS_VFS_DIR,
@@ -49,12 +50,17 @@ pub enum ScriptAction {
     },
     PlayMusic(String),
     StopMusic,
+    UnlockApp(String),
+    UnlockDevTool(DevToolType),
+    RegisterDevChallenge(DevChallenge),
+    OpenDevChallenge(String),
     Log(String),
 }
 
 type CallbackMap = Rc<RefCell<HashMap<String, Vec<RegistryKey>>>>;
 type ActionQueue = Rc<RefCell<Vec<ScriptAction>>>;
 type SharedGamesSave = Rc<RefCell<GamesSaveData>>;
+type SharedDevChallenges = Rc<RefCell<DevChallengesRegistry>>;
 
 /// Motor de scripting Lua 5.4 (sandboxed e 100% vendored) do BigOS.
 /// Permite estender o SO com histórias, missões e eventos em `./mods/*.lua`
@@ -64,6 +70,7 @@ pub struct ScriptEngine {
     callbacks: CallbackMap,
     actions: ActionQueue,
     games_save: SharedGamesSave,
+    dev_challenges: SharedDevChallenges,
     loaded_mods: Vec<String>,
 }
 
@@ -75,6 +82,17 @@ pub fn create_sandboxed_lua() -> Result<Lua, String> {
         .map_err(|e| format!("Falha ao inicializar VM Lua: {e}"))
 }
 
+/// Instala um limite determinístico de instruções Lua via `lua.set_hook`
+/// para impedir que loops infinitos (`while true do end`) travem a UI.
+pub fn install_instruction_timeout(lua: &Lua, max_instructions: u32) -> Result<(), String> {
+    let triggers = HookTriggers::new().every_nth_instruction(max_instructions.max(1));
+    lua.set_hook(triggers, |_, _| {
+        Err(mlua::Error::RuntimeError("BIGOS_LUA_TIMEOUT".to_string()))
+            .map(|_: ()| VmState::Continue)
+    })
+    .map_err(|e| format!("Falha ao instalar hook de timeout Lua: {e}"))
+}
+
 impl ScriptEngine {
     pub fn new() -> Result<Self, String> {
         let lua = create_sandboxed_lua()?;
@@ -82,6 +100,8 @@ impl ScriptEngine {
         let callbacks: CallbackMap = Rc::new(RefCell::new(HashMap::new()));
         let actions: ActionQueue = Rc::new(RefCell::new(Vec::new()));
         let games_save: SharedGamesSave = Rc::new(RefCell::new(GamesSaveData::default()));
+        let dev_challenges: SharedDevChallenges =
+            Rc::new(RefCell::new(DevChallengesRegistry::default()));
 
         let bigos_table = lua
             .create_table()
@@ -404,6 +424,79 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.stop_music: {e}"))?;
         }
 
+        // bigos.unlock_app(app_id) — desbloqueia apps ou módulos do BigDev (ex: "bigdev_basic")
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, app_id: String| {
+                    acts.borrow_mut().push(ScriptAction::UnlockApp(app_id));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.unlock_app: {e}"))?;
+            bigos_table
+                .set("unlock_app", f)
+                .map_err(|e| format!("Erro expondo bigos.unlock_app: {e}"))?;
+        }
+
+        // bigos.unlock_dev_tool(tool_name) — "BigFlow" | "BigBasic" | "BigRad" | "BigAsm"
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tool_name: String| {
+                    let tool = DevToolType::from_name(&tool_name);
+                    acts.borrow_mut().push(ScriptAction::UnlockDevTool(tool));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.unlock_dev_tool: {e}"))?;
+            bigos_table
+                .set("unlock_dev_tool", f)
+                .map_err(|e| format!("Erro expondo bigos.unlock_dev_tool: {e}"))?;
+        }
+
+        // bigos.register_dev_challenge(tabela_desafio)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let ch = parse_lua_dev_challenge(&tbl)?;
+                    acts.borrow_mut()
+                        .push(ScriptAction::RegisterDevChallenge(ch));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.register_dev_challenge: {e}"))?;
+            bigos_table
+                .set("register_dev_challenge", f)
+                .map_err(|e| format!("Erro expondo bigos.register_dev_challenge: {e}"))?;
+        }
+
+        // bigos.open_dev_challenge(challenge_id)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, challenge_id: String| {
+                    acts.borrow_mut()
+                        .push(ScriptAction::OpenDevChallenge(challenge_id));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.open_dev_challenge: {e}"))?;
+            bigos_table
+                .set("open_dev_challenge", f)
+                .map_err(|e| format!("Erro expondo bigos.open_dev_challenge: {e}"))?;
+        }
+
+        // bigos.is_challenge_solved(challenge_id) -> bool
+        {
+            let devs = Rc::clone(&dev_challenges);
+            let f = lua
+                .create_function(move |_, challenge_id: String| {
+                    Ok(devs.borrow().is_solved(&challenge_id))
+                })
+                .map_err(|e| format!("Erro registrando bigos.is_challenge_solved: {e}"))?;
+            bigos_table
+                .set("is_challenge_solved", f)
+                .map_err(|e| format!("Erro expondo bigos.is_challenge_solved: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -413,6 +506,7 @@ impl ScriptEngine {
             callbacks,
             actions,
             games_save,
+            dev_challenges,
             loaded_mods: Vec::new(),
         })
     }
@@ -502,6 +596,11 @@ impl ScriptEngine {
     /// Sincroniza o estado atual de recordes/conquistas dos jogos para consulta síncrona em Lua.
     pub fn sync_games_save(&self, save: &GamesSaveData) {
         *self.games_save.borrow_mut() = save.clone();
+    }
+
+    /// Sincroniza o estado atual dos desafios de programação para `bigos.is_challenge_solved`.
+    pub fn sync_dev_challenges(&self, reg: &DevChallengesRegistry) {
+        *self.dev_challenges.borrow_mut() = reg.clone();
     }
 
     /// Dispara os callbacks Lua registrados para os eventos do frame atual
@@ -601,8 +700,58 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::MusicStarted { .. } => "MusicStarted",
         KernelEvent::MusicStopped { .. } => "MusicStopped",
         KernelEvent::MusicCueTriggered { .. } => "MusicCueTriggered",
+        KernelEvent::DevChallengeOpened { .. } => "DevChallengeOpened",
+        KernelEvent::DevChallengeSolved { .. } => "DevChallengeSolved",
+        KernelEvent::DevChallengeFailed { .. } => "DevChallengeFailed",
         KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
+}
+
+fn parse_lua_dev_challenge(tbl: &Table) -> mlua::Result<DevChallenge> {
+    let id: String = tbl
+        .get("id")
+        .unwrap_or_else(|_| "mod_challenge_custom".to_string());
+    let title: String = tbl.get("title").unwrap_or_else(|_| id.clone());
+    let briefing: String = tbl
+        .get("briefing")
+        .unwrap_or_else(|_| "Desafio registrado via script Lua.".to_string());
+    let tool_str: String = tbl
+        .get("tool")
+        .or_else(|_| tbl.get("required_tool"))
+        .unwrap_or_else(|_| "BigASM".to_string());
+    let starter_code: String = tbl.get("starter_code").unwrap_or_default();
+    let manual_hint: String = tbl.get("manual_hint").unwrap_or_default();
+
+    let mut input_stream = Vec::new();
+    if let Ok(in_tbl) = tbl
+        .get::<Table>("input")
+        .or_else(|_| tbl.get::<Table>("input_stream"))
+    {
+        for v in in_tbl.sequence_values::<i32>().flatten() {
+            input_stream.push(v);
+        }
+    }
+    let mut expected_output = Vec::new();
+    if let Ok(out_tbl) = tbl
+        .get::<Table>("expected_output")
+        .or_else(|_| tbl.get::<Table>("output"))
+    {
+        for v in out_tbl.sequence_values::<i32>().flatten() {
+            expected_output.push(v);
+        }
+    }
+
+    Ok(DevChallenge {
+        id,
+        title,
+        briefing,
+        required_tool: DevToolType::from_name(&tool_str),
+        input_stream,
+        expected_output,
+        starter_code,
+        manual_hint,
+        solved: false,
+    })
 }
 
 fn parse_lua_threat(tbl: &Table) -> mlua::Result<ThreatDefinition> {
@@ -1035,6 +1184,26 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
             tbl.set("cue_id", cue_id.as_str())?;
             tbl.set("step", *step)?;
             tbl.set("payload", payload.as_str())?;
+        }
+        KernelEvent::DevChallengeOpened { challenge_id, tool } => {
+            tbl.set("challenge_id", challenge_id.as_str())?;
+            tbl.set("tool", tool.as_str())?;
+        }
+        KernelEvent::DevChallengeSolved {
+            challenge_id,
+            lines_used,
+            cycles_used,
+        } => {
+            tbl.set("challenge_id", challenge_id.as_str())?;
+            tbl.set("lines_used", *lines_used)?;
+            tbl.set("cycles_used", *cycles_used)?;
+        }
+        KernelEvent::DevChallengeFailed {
+            challenge_id,
+            reason,
+        } => {
+            tbl.set("challenge_id", challenge_id.as_str())?;
+            tbl.set("reason", reason.as_str())?;
         }
     }
 
