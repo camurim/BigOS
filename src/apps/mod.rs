@@ -1,3 +1,4 @@
+pub mod antivirus;
 pub mod arcade_runtime;
 pub mod bbs_client;
 pub mod browser;
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 
 use egui::{RichText, Ui, Vec2};
 
+use crate::apps::antivirus::AntivirusState;
 use crate::apps::arcade_runtime::BigArcadeState;
 use crate::apps::bbs_client::BbsClientState;
 use crate::apps::browser::BigoBrowserState;
@@ -40,6 +42,7 @@ pub struct AppRegistry {
     minesweepers: HashMap<WindowId, MinesweeperState>,
     snakes: HashMap<WindowId, SnakeState>,
     arcades: HashMap<WindowId, BigArcadeState>,
+    antiviruses: HashMap<WindowId, AntivirusState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -55,6 +58,7 @@ impl AppRegistry {
             self.minesweepers.remove(id);
             self.snakes.remove(id);
             self.arcades.remove(id);
+            self.antiviruses.remove(id);
             self.settings.remove(id);
         }
     }
@@ -120,6 +124,10 @@ impl AppRegistry {
                     .entry(window_id)
                     .or_insert_with(|| BigArcadeState::open(script_path.clone(), kernel));
                 state.show(ui, is_focused, kernel);
+            }
+            AppKind::Antivirus => {
+                let state = self.antiviruses.entry(window_id).or_default();
+                state.show(ui, kernel);
             }
             AppKind::Assistant => {
                 assistant.show(ui, kernel);

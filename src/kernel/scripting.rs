@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, LuaOptions, RegistryKey, StdLib, Table};
 
+use crate::kernel::antivirus::{ThreatDefinition, ThreatSeverity};
 use crate::kernel::apps_registry::{BbsCategory, DownloadableItem, GamesSaveData};
 use crate::kernel::bww::{BwwBlock, BwwPage};
 use crate::kernel::events::KernelEvent;
@@ -24,6 +25,16 @@ pub enum ScriptAction {
     ScheduleEmail { delay_secs: f64, message: EmailMessage },
     AddBbsFile(DownloadableItem),
     RegisterBwwPage(BwwPage),
+    RegisterThreat(ThreatDefinition),
+    InfectFile {
+        vfs_path: String,
+        threat_id: String,
+        payload_extra: String,
+    },
+    SetSystemGlitched {
+        enabled: bool,
+        intensity: f32,
+    },
     Log(String),
 }
 
@@ -238,6 +249,58 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.is_game_milestone_done: {e}"))?;
         }
 
+        // bigos.register_threat(tabela_definicao)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let def = parse_lua_threat(&tbl)?;
+                    q.borrow_mut().push(ScriptAction::RegisterThreat(def));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.register_threat: {e}"))?;
+            bigos_table
+                .set("register_threat", f)
+                .map_err(|e| format!("Erro expondo bigos.register_threat: {e}"))?;
+        }
+
+        // bigos.infect_file(vfs_path, threat_id, payload_extra?)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(
+                    move |_, (vfs_path, threat_id, payload_extra): (String, String, Option<String>)| {
+                        q.borrow_mut().push(ScriptAction::InfectFile {
+                            vfs_path,
+                            threat_id,
+                            payload_extra: payload_extra.unwrap_or_default(),
+                        });
+                        Ok(())
+                    },
+                )
+                .map_err(|e| format!("Erro registrando bigos.infect_file: {e}"))?;
+            bigos_table
+                .set("infect_file", f)
+                .map_err(|e| format!("Erro expondo bigos.infect_file: {e}"))?;
+        }
+
+        // bigos.set_system_glitched(bool, intensidade?)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, (enabled, intensity): (bool, Option<f32>)| {
+                    q.borrow_mut().push(ScriptAction::SetSystemGlitched {
+                        enabled,
+                        intensity: intensity.unwrap_or(0.45),
+                    });
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.set_system_glitched: {e}"))?;
+            bigos_table
+                .set("set_system_glitched", f)
+                .map_err(|e| format!("Erro expondo bigos.set_system_glitched: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -422,7 +485,43 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::GameMilestoneReached { .. } => "GameMilestoneReached",
         KernelEvent::GameOver { .. } => "GameOver",
         KernelEvent::BigCommentRequested { .. } => "BigCommentRequested",
+        KernelEvent::AntivirusScanStarted { .. } => "AntivirusScanStarted",
+        KernelEvent::ThreatDetected { .. } => "ThreatDetected",
+        KernelEvent::ThreatResolved { .. } => "ThreatResolved",
+        KernelEvent::ThreatRestored { .. } => "ThreatRestored",
+        KernelEvent::VirusDefsUpdated { .. } => "VirusDefsUpdated",
     }
+}
+
+fn parse_lua_threat(tbl: &Table) -> mlua::Result<ThreatDefinition> {
+    let threat_id: String = tbl
+        .get("threat_id")
+        .or_else(|_| tbl.get("id"))
+        .unwrap_or_else(|_| "MALWARE.LUA.CUSTOM".to_string());
+    let threat_name: String = tbl
+        .get("threat_name")
+        .or_else(|_| tbl.get("name"))
+        .unwrap_or_else(|_| threat_id.clone());
+    let sev_str: String = tbl
+        .get("severity")
+        .unwrap_or_else(|_| "Alta".to_string());
+    let signature_pattern: String = tbl
+        .get("signature_pattern")
+        .or_else(|_| tbl.get("signature"))
+        .unwrap_or_else(|_| format!("SIG::{threat_id}"));
+    let description: String = tbl
+        .get("description")
+        .unwrap_or_else(|_| "Ameaca registrada via script Lua.".to_string());
+    let can_cure: bool = tbl.get("can_cure").unwrap_or(true);
+
+    Ok(ThreatDefinition {
+        threat_id,
+        threat_name,
+        severity: ThreatSeverity::from_name(&sev_str),
+        signature_pattern,
+        description,
+        can_cure,
+    })
 }
 
 fn parse_lua_bww_page(url: String, tbl: &Table) -> mlua::Result<BwwPage> {
@@ -751,6 +850,37 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         KernelEvent::BigCommentRequested { text } => {
             tbl.set("text", text.as_str())?;
         }
+        KernelEvent::AntivirusScanStarted { scan_type } => {
+            tbl.set("scan_type", scan_type.as_str())?;
+        }
+        KernelEvent::ThreatDetected {
+            vfs_path,
+            threat_id,
+            threat_name,
+        } => {
+            tbl.set("vfs_path", vfs_path.as_str())?;
+            tbl.set("threat_id", threat_id.as_str())?;
+            tbl.set("threat_name", threat_name.as_str())?;
+        }
+        KernelEvent::ThreatResolved {
+            vfs_path,
+            threat_id,
+            action,
+        } => {
+            tbl.set("vfs_path", vfs_path.as_str())?;
+            tbl.set("threat_id", threat_id.as_str())?;
+            tbl.set("action", action.as_str())?;
+        }
+        KernelEvent::ThreatRestored {
+            vfs_path,
+            threat_id,
+        } => {
+            tbl.set("vfs_path", vfs_path.as_str())?;
+            tbl.set("threat_id", threat_id.as_str())?;
+        }
+        KernelEvent::VirusDefsUpdated { new_version } => {
+            tbl.set("new_version", new_version.as_str())?;
+        }
     }
 
     Ok(tbl)
@@ -845,6 +975,43 @@ mod tests {
             a,
             ScriptAction::ScheduleEmail { delay_secs, message }
                 if *delay_secs > 0.0 && !message.attachments.is_empty()
+        )));
+
+        // Testa o arco narrativo do BigDefender 97: extrair anexo dispara infecção + glitch
+        let infect_actions = engine.on_events(&[KernelEvent::AttachmentExtracted {
+            filename: "turbo_ram_97.sh".to_string(),
+            vfs_path: "/home/usuario/downloads/turbo_ram_97.sh".to_string(),
+        }]);
+        assert!(infect_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::RegisterThreat(def) if def.threat_id == "WORM.CANAL09.GLITCH"
+        )));
+        assert!(infect_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::InfectFile { threat_id, .. } if threat_id == "WORM.CANAL09.GLITCH"
+        )));
+        assert!(infect_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::SetSystemGlitched { enabled: true, .. }
+        )));
+
+        // Curar a ameaça desativa o glitch, grava código secreto e agenda e-mail
+        let cure_actions = engine.on_events(&[KernelEvent::ThreatResolved {
+            vfs_path: "/home/usuario/downloads/pacote_canal09.tmp".to_string(),
+            threat_id: "WORM.CANAL09.GLITCH".to_string(),
+            action: "cured".to_string(),
+        }]);
+        assert!(cure_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::SetSystemGlitched { enabled: false, .. }
+        )));
+        assert!(cure_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::VfsWrite { path, .. } if path == "/home/usuario/codigo_recuperado.txt"
+        )));
+        assert!(cure_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::ScheduleEmail { message, .. } if message.id == "op_zero_av_cured"
         )));
     }
 }

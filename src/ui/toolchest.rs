@@ -304,6 +304,36 @@ pub fn show_taskbar(
                                 text_dark,
                             );
 
+                            // Indicador piscante de glitch narrativo (clique abre o BigDefender 97)
+                            if kernel.antivirus.system_glitched {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(220));
+                                let glitch_blink =
+                                    ((ui.ctx().input(|i| i.time) * 4.0) as u64) % 2 == 0;
+                                let (g_rect, g_resp) =
+                                    ui.allocate_exact_size(Vec2::new(76.0, 24.0), Sense::click());
+                                let g_bg = if glitch_blink {
+                                    egui::Color32::from_rgb(176, 36, 36)
+                                } else {
+                                    egui::Color32::from_rgb(64, 18, 18)
+                                };
+                                draw_bevel_rect(ui.painter(), g_rect, g_bg, true, true);
+                                ui.painter().text(
+                                    g_rect.center(),
+                                    Align2::CENTER_CENTER,
+                                    "!GLITCH!",
+                                    FontId::new(10.5, FontFamily::Monospace),
+                                    egui::Color32::from_rgb(255, 232, 160),
+                                );
+                                if g_resp
+                                    .on_hover_text(
+                                        "Anomalia detectada no sistema! Clique para abrir o BigDefender 97",
+                                    )
+                                    .clicked()
+                                {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::Antivirus));
+                                }
+                            }
+
                             // Notificação visual retrô: envelope piscante ao lado do relógio quando chega e-mail novo
                             if kernel.has_new_mail_notification {
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(350));

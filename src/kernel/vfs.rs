@@ -189,6 +189,17 @@ impl VirtualFileSystem {
         let _ = vfs.insert_dir_raw("/home/usuario", "usuario", Permissions::default());
         let _ = vfs.insert_dir_raw("/home/usuario/downloads", "usuario", Permissions::default());
         let _ = vfs.insert_dir_raw("/sys", "root", Permissions::read_only());
+        let _ = vfs.insert_dir_raw(
+            "/sys/quarantine",
+            "root",
+            Permissions {
+                readonly: true,
+                hidden: true,
+                locked: false,
+                unlock_key: None,
+                lock_hint: None,
+            },
+        );
         let _ = vfs.insert_dir_raw("/docs", "root", Permissions::read_only());
         let _ = vfs.insert_dir_raw("/docs/wallpapers", "usuario", Permissions::default());
 
@@ -327,6 +338,27 @@ impl VirtualFileSystem {
                 .unwrap_or_default(),
             "root",
             Permissions::read_only(),
+        );
+
+        let _ = vfs.insert_file_raw(
+            "/sys/av_defs.json",
+            &crate::kernel::antivirus::AntivirusDatabase::default_seeded()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
+        // Arquivo suspeito/infectado dormente para teste imediato do BigDefender 97
+        let _ = vfs.insert_file_raw(
+            "/home/usuario/downloads/utilitario_duvidoso.exe",
+            "=== ACELERADOR DE DISQUETE 1997 (VERSAO PIRATA) ===\n\
+             SIG::BIGODE_TROJAN_97 :: payload_dormente_0x97\n\
+             [PISTA ESCONDIDA NO ARQUIVO]\n\
+             Se voce desinfetou este arquivo no BigDefender 97, parabens!\n\
+             A senha da Intranet em bww://corp.bww/intranet e: bigos95\n",
+            "usuario",
+            Permissions::default(),
         );
 
         let _ = vfs.insert_file_raw(
@@ -633,6 +665,49 @@ impl VirtualFileSystem {
             },
         );
         parent_meta.touch_modified();
+        Ok(())
+    }
+
+    /// Coleta recursivamente todos os caminhos de arquivos abaixo de `root_dir`,
+    /// ignorando `/sys/quarantine` e `/sys/av_defs.json` para evitar falsos positivos.
+    pub fn collect_file_paths(&self, root_dir: &str) -> Vec<String> {
+        let normalized = Self::normalize_path("/", root_dir);
+        let mut out = Vec::new();
+        if let Some(node) = self.get_node(&normalized) {
+            Self::collect_recursive(&normalized, node, &mut out);
+        }
+        out
+    }
+
+    fn collect_recursive(current_path: &str, node: &FsNode, out: &mut Vec<String>) {
+        if current_path == "/sys/quarantine" || current_path == "/sys/av_defs.json" {
+            return;
+        }
+        match node {
+            FsNode::File { .. } => out.push(current_path.to_string()),
+            FsNode::Dir { children, .. } => {
+                for (name, child) in children {
+                    let child_path = if current_path == "/" {
+                        format!("/{name}")
+                    } else {
+                        format!("{current_path}/{name}")
+                    };
+                    Self::collect_recursive(&child_path, child, out);
+                }
+            }
+        }
+    }
+
+    /// Remoção privilegiada do kernel (ex: limpar ou restaurar arquivos de `/sys/quarantine/`).
+    pub fn delete_system_file(&mut self, path: &str) -> Result<(), VfsError> {
+        let normalized = Self::normalize_path("/", path);
+        let (parent, name) = Self::split_parent_and_name(&normalized)?;
+        let Some(FsNode::Dir { children, .. }) = self.get_node_mut(parent) else {
+            return Err(VfsError::NotADirectory(parent.to_string()));
+        };
+        children
+            .remove(name)
+            .ok_or_else(|| VfsError::NotFound(normalized))?;
         Ok(())
     }
 

@@ -25,6 +25,7 @@ enum ProgramsThirdSubmenu {
     None,
     Comms,
     Games,
+    Utilities,
 }
 
 /// Estado do Menu Iniciar retrô (estilo Win95 + estética 4Dwm/CDE).
@@ -266,7 +267,7 @@ impl StartMenuState {
         match self.active_submenu {
             ActiveSubmenu::Programs => {
                 let sub_w = 204.0;
-                let sub_h = 8.0 + row_h * 6.0;
+                let sub_h = 8.0 + row_h * 7.0;
                 let sub_pos = Pos2::new(
                     menu_rect.right() - 2.0,
                     programs_row_y.min(desktop_rect.bottom() - sub_h),
@@ -275,6 +276,7 @@ impl StartMenuState {
                 submenu_rect_drawn = Some(sub_rect);
                 let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 4.0;
                 let mut games_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
+                let mut utils_row_y = sub_rect.top() + 4.0 + row_h * 6.0;
 
                 Area::new(Id::new("bigos_start_submenu_programs"))
                     .order(Order::Foreground)
@@ -376,6 +378,24 @@ impl StartMenuState {
                         );
                         if resp6.hovered() || resp6.clicked() {
                             self.third_submenu = ProgramsThirdSubmenu::Games;
+                        }
+                        y += row_h;
+
+                        utils_row_y = y;
+                        let r7 = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, y),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        let resp7 = draw_menu_row(
+                            ui,
+                            r7,
+                            "AV",
+                            "Utilitarios",
+                            true,
+                            self.third_submenu == ProgramsThirdSubmenu::Utilities,
+                        );
+                        if resp7.hovered() || resp7.clicked() {
+                            self.third_submenu = ProgramsThirdSubmenu::Utilities;
                         }
                     });
 
@@ -499,6 +519,35 @@ impl StartMenuState {
                                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Snake));
                                         self.close();
                                     }
+                                }
+                            });
+                    }
+                    ProgramsThirdSubmenu::Utilities => {
+                        let t_w = 202.0;
+                        let t_h = 8.0 + row_h;
+                        let t_pos = Pos2::new(
+                            sub_rect.right() - 2.0,
+                            utils_row_y.min(desktop_rect.bottom() - t_h),
+                        );
+                        let t_rect = Rect::from_min_size(t_pos, Vec2::new(t_w, t_h));
+                        third_submenu_rect = Some(t_rect);
+
+                        Area::new(Id::new("bigos_start_submenu_utils"))
+                            .order(Order::Foreground)
+                            .fixed_pos(t_pos)
+                            .show(ctx, |ui| {
+                                ui.allocate_rect(t_rect, Sense::hover());
+                                draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
+
+                                let r = Rect::from_min_size(
+                                    Pos2::new(t_rect.left() + 4.0, t_rect.top() + 4.0),
+                                    Vec2::new(t_w - 8.0, row_h),
+                                );
+                                if draw_menu_row(ui, r, "AV", "BigDefender 97", false, false)
+                                    .clicked()
+                                {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::Antivirus));
+                                    self.close();
                                 }
                             });
                     }

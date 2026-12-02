@@ -5,6 +5,7 @@ use egui::{CentralPanel, Context, Frame};
 use crate::apps::AppRegistry;
 use crate::assistant::brain::BigMood;
 use crate::assistant::BigAssistant;
+use crate::kernel::antivirus::{AntivirusDatabase, AV_DEFS_VFS_PATH};
 use crate::kernel::apps_registry::{
     GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH, INSTALLED_APPS_VFS_PATH,
 };
@@ -50,7 +51,7 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None, None);
+        let app = Self::build_fresh_session(false, None, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
@@ -60,6 +61,7 @@ impl BigOsApp {
         persisted_appearance: Option<SystemAppearance>,
         persisted_apps: Option<InstalledAppsRegistry>,
         persisted_games: Option<GamesSaveData>,
+        persisted_antivirus: Option<AntivirusDatabase>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -81,6 +83,12 @@ impl BigOsApp {
                 let _ = kernel.vfs.write_system_file(GAMES_SAVE_VFS_PATH, &json);
             }
             kernel.games_save = saved_games;
+        }
+        if let Some(saved_av) = persisted_antivirus {
+            if let Ok(json) = saved_av.to_json() {
+                let _ = kernel.vfs.write_system_file(AV_DEFS_VFS_PATH, &json);
+            }
+            kernel.antivirus = saved_av;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -152,8 +160,21 @@ impl BigOsApp {
             .ok()
             .and_then(|json| GamesSaveData::from_json(&json).ok())
             .or_else(|| Some(self.kernel.games_save.clone()));
+        let saved_av = self
+            .kernel
+            .vfs
+            .read_file(AV_DEFS_VFS_PATH)
+            .ok()
+            .and_then(|json| AntivirusDatabase::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.antivirus.clone()));
 
-        *self = Self::build_fresh_session(true, saved_appearance, saved_apps, saved_games);
+        *self = Self::build_fresh_session(
+            true,
+            saved_appearance,
+            saved_apps,
+            saved_games,
+            saved_av,
+        );
         apply_appearance(ctx, &self.kernel.appearance);
     }
 }
@@ -205,6 +226,19 @@ fn apply_script_actions(
             ScriptAction::RegisterBwwPage(page) => {
                 kernel.register_bww_page(page);
             }
+            ScriptAction::RegisterThreat(def) => {
+                kernel.register_threat(def);
+            }
+            ScriptAction::InfectFile {
+                vfs_path,
+                threat_id,
+                payload_extra,
+            } => {
+                kernel.infect_file(&vfs_path, &threat_id, &payload_extra);
+            }
+            ScriptAction::SetSystemGlitched { enabled, intensity } => {
+                kernel.set_system_glitched(enabled, intensity);
+            }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
             }
@@ -238,8 +272,10 @@ impl eframe::App for BigOsApp {
             SystemLifecycle::Running => {}
         }
 
-        // Modo econômico sob demanda no desktop (atualiza mais rápido se houver e-mails agendados)
-        if self.kernel.scheduled_emails.is_empty() {
+        // Modo econômico sob demanda no desktop (atualiza mais rápido se houver e-mails agendados ou glitch ativo)
+        if self.kernel.antivirus.system_glitched {
+            ctx.request_repaint_after(Duration::from_millis(120));
+        } else if self.kernel.scheduled_emails.is_empty() {
             ctx.request_repaint_after(Duration::from_secs(1));
         } else {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -343,6 +379,11 @@ impl eframe::App for BigOsApp {
         // 7. Pop-ups de alerta retrô disparados por scripts Lua ou sistema
         show_retro_alerts(ctx, desktop_rect, &mut self.alerts);
 
+        // 7b. Overlay sutil de infecção/glitch narrativo (ativado via bigos.set_system_glitched)
+        if self.kernel.antivirus.system_glitched {
+            render_system_glitch_overlay(ctx, desktop_rect, self.kernel.antivirus.glitch_intensity);
+        }
+
         // 8. Modal de desligamento retrô
         match self.shutdown_modal.show(ctx, ctx.screen_rect()) {
             ShutdownModalAction::PowerOff => {
@@ -389,5 +430,66 @@ impl eframe::App for BigOsApp {
                 );
             }
         }
+    }
+}
+
+/// Overlay sutil e não-bloqueante de interferência CRT / glitch narrativo
+/// ativado por `bigos.set_system_glitched(true, intensidade)`.
+fn render_system_glitch_overlay(ctx: &Context, desktop_rect: egui::Rect, intensity: f32) {
+    let intensity = intensity.clamp(0.1, 1.0);
+    let t = ctx.input(|i| i.time);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("bigos_glitch_overlay"),
+    ));
+
+    // Scanlines translúcidas sutis sobre o desktop
+    let scan_alpha = (18.0 * intensity).round().clamp(4.0, 42.0) as u8;
+    let scan_color = egui::Color32::from_rgba_unmultiplied(12, 240, 120, scan_alpha);
+    let mut y = desktop_rect.top() + ((t * 32.0) as f32 % 8.0);
+    while y < desktop_rect.bottom() {
+        painter.line_segment(
+            [
+                egui::Pos2::new(desktop_rect.left(), y),
+                egui::Pos2::new(desktop_rect.right(), y),
+            ],
+            egui::Stroke::new(1.0_f32, scan_color),
+        );
+        y += 8.0;
+    }
+
+    // Faixas horizontais de interferência que mudam de posição periodicamente
+    let tick = (t * 6.5) as u64;
+    let band_count = (2 + (intensity * 3.0) as u64).min(5);
+    for idx in 0..band_count {
+        let seed = tick
+            .wrapping_mul(2654435761)
+            .wrapping_add(idx.wrapping_mul(1013904223));
+        let norm_y = ((seed >> 8) % 1000) as f32 / 1000.0;
+        let band_h = 2.0 + ((seed >> 18) % 8) as f32 * intensity;
+        let band_y = desktop_rect.top() + norm_y * (desktop_rect.height() - band_h).max(1.0);
+        let band_alpha = (28.0 * intensity).round().clamp(8.0, 72.0) as u8;
+        let band_color = if seed % 2 == 0 {
+            egui::Color32::from_rgba_unmultiplied(220, 40, 60, band_alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(40, 220, 200, band_alpha)
+        };
+        let band_rect = egui::Rect::from_min_size(
+            egui::Pos2::new(desktop_rect.left(), band_y),
+            egui::Vec2::new(desktop_rect.width(), band_h),
+        );
+        painter.rect_filled(band_rect, egui::CornerRadius::ZERO, band_color);
+    }
+
+    // Marca discreta de anomalia no topo direito da área de trabalho
+    let blink = ((t * 3.5) as u64) % 2 == 0;
+    if blink {
+        painter.text(
+            egui::Pos2::new(desktop_rect.right() - 12.0, desktop_rect.top() + 10.0),
+            egui::Align2::RIGHT_TOP,
+            "[! ANOMALIA DE MEMORIA // EXECUTE BIGDEFENDER 97 !]",
+            egui::FontId::new(10.5, egui::FontFamily::Monospace),
+            egui::Color32::from_rgba_unmultiplied(255, 80, 80, 195),
+        );
     }
 }

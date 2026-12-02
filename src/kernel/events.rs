@@ -139,6 +139,26 @@ pub enum KernelEvent {
     BigCommentRequested {
         text: String,
     },
+    AntivirusScanStarted {
+        scan_type: String,
+    },
+    ThreatDetected {
+        vfs_path: String,
+        threat_id: String,
+        threat_name: String,
+    },
+    ThreatResolved {
+        vfs_path: String,
+        threat_id: String,
+        action: String,
+    },
+    ThreatRestored {
+        vfs_path: String,
+        threat_id: String,
+    },
+    VirusDefsUpdated {
+        new_version: String,
+    },
 }
 
 /// Barramento de eventos centralizado (por frame) do `BigKernel`.

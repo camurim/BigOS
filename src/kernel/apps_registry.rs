@@ -201,6 +201,21 @@ impl BbsRepository {
                     unlocks_app: None,
                 },
                 DownloadableItem {
+                    id: "av_vacinas_v105".to_string(),
+                    category: BbsCategory::Utilities,
+                    filename: "vacinas_v105.def".to_string(),
+                    size_kb: 42,
+                    description: "Pacote oficial de vacinas v1.05 para o BigDefender 97!"
+                        .to_string(),
+                    target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/vacinas_v105.def"),
+                    payload_content: "# BigDefender 97 - Pacote Oficial de Vacinas\n\
+                                      VERSION=Definicoes de Virus: 15/10/1997 (v1.05)\n\
+                                      DEF|ROOTKIT.CANAL09.Z|Rootkit Canal 09|Critica|SIG::ROOTKIT_C09|true|Oculta logs de rede do kernel.\n\
+                                      DEF|ADWARE.DISQUETE.97|Adware Disquete de Ouro|Baixa|AUMENTE SUA RAM PARA 128MB|true|Propaganda enganosa de 1997.\n"
+                        .to_string(),
+                    unlocks_app: None,
+                },
+                DownloadableItem {
                     id: "patch_seguranca".to_string(),
                     category: BbsCategory::Utilities,
                     filename: "patch_seguranca.bin".to_string(),

@@ -260,6 +260,43 @@ end)
 
 ---
 
+### 2.7. BigDefender 97 (Antivírus Narrativo e Efeito Glitch)
+
+Permite que scripts em `./mods/` criem ameaças dinâmicas, plantem arquivos infectados no VFS e ativem um efeito visual sutil de interferência CRT / glitch até o jogador desinfectar a ameaça no **BigDefender 97**. O estado da base de definições, quarentena e glitch é persistido em `/sys/av_defs.json` e preservado entre reinícios da sessão.
+
+#### `bigos.register_threat(tabela_definicao)`
+Registra (ou atualiza pelo `threat_id`) uma assinatura de vírus em tempo de execução no BigDefender 97.
+
+| Campo | Tipo | Padrão / Observação |
+| :--- | :--- | :--- |
+| `threat_id` *(ou `id`)* | `string` | Identificador único (ex: `"WORM.CANAL09.GLITCH"`). |
+| `threat_name` *(ou `name`)* | `string` | Nome exibido na tabela do BigDefender 97. |
+| `severity` | `string` | `"Baixa"`, `"Alta"` ou `"Critica"`. |
+| `signature_pattern` *(ou `signature`)* | `string` | Padrão textual procurado nos arquivos do VFS durante a varredura. |
+| `description` | `string` | Descrição exibida nos detalhes da ameaça. |
+| `can_cure` | `boolean` | Se `true`, permite clicar em **Desinfectar (Curar)** preservando o restante do arquivo. |
+
+#### `bigos.infect_file(vfs_path, threat_id, payload_extra?)`
+Injeta a assinatura da ameaça `threat_id` (previamente registrada) em um arquivo existente do VFS ou cria um novo arquivo em `vfs_path` com `payload_extra` opcional.
+
+#### `bigos.set_system_glitched(ativo, intensidade?)`
+Ativa (`true`) ou desativa (`false`) um overlay visual não-bloqueante de interferência CRT (scanlines, faixas de ruído e indicador piscante `!GLITCH!` na barra de tarefas). `intensidade` varia de `0.1` a `1.0` (padrão `0.5`).
+
+```lua
+bigos.register_threat({
+    threat_id = "WORM.CANAL09.GLITCH",
+    threat_name = "Canal09.VideoGlitch.Worm",
+    severity = "Critica",
+    signature_pattern = "BIGOS_SIG::WORM_CANAL09_GLITCH_97",
+    description = "Worm de interferencia CRT originado no Canal 09.",
+    can_cure = true
+})
+bigos.infect_file("/home/usuario/downloads/pacote_canal09.tmp", "WORM.CANAL09.GLITCH", "# payload oculto")
+bigos.set_system_glitched(true, 0.45)
+```
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -313,6 +350,15 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `GameScoreUpdated` | `game_id`, `score`, `level` | Ao atualizar pontuação ou fase. |
 | `GameMilestoneReached` | `game_id`, `milestone_id`, `value` | Ao atingir um marco narrativo do jogo. |
 | `GameOver` | `game_id`, `final_score`, `won` (`bool`) | Ao encerrar uma partida (vitória ou derrota). |
+
+### BigDefender 97 (Antivírus)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `AntivirusScanStarted` | `scan_type` (`"quick"`, `"full"`, `"custom"`) | Ao iniciar uma varredura no BigDefender 97. |
+| `ThreatDetected` | `vfs_path`, `threat_id`, `threat_name` | Quando a varredura encontra uma assinatura de vírus no VFS. |
+| `ThreatResolved` | `vfs_path`, `threat_id`, `action` (`"quarantined"`, `"cured"`, `"deleted"`) | Ao colocar em quarentena, curar ou excluir uma ameaça. |
+| `ThreatRestored` | `vfs_path`, `threat_id` | Ao restaurar um arquivo infectado da quarentena. |
+| `VirusDefsUpdated` | `new_version` | Ao atualizar a base de definições de vírus em `/sys/av_defs.json`. |
 
 ---
 

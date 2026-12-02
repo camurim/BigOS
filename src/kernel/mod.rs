@@ -1,3 +1,4 @@
+pub mod antivirus;
 pub mod apps_registry;
 pub mod bww;
 pub mod config;
@@ -7,6 +8,7 @@ pub mod process;
 pub mod scripting;
 pub mod vfs;
 
+use antivirus::{AntivirusDatabase, ThreatDefinition, AV_DEFS_VFS_PATH, QUARANTINE_VFS_DIR};
 use apps_registry::{
     BbsRepository, DownloadableItem, GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH,
     INSTALLED_APPS_VFS_PATH,
@@ -31,6 +33,7 @@ pub struct BigKernel {
     pub mail: MailDatabase,
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
+    pub antivirus: AntivirusDatabase,
     pub bbs_repo: BbsRepository,
     pub bww: BwwRegistry,
     pub scheduled_emails: Vec<ScheduledEmail>,
@@ -69,6 +72,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| GamesSaveData::from_json(&json).ok())
             .unwrap_or_default();
+        let antivirus = vfs
+            .read_file(AV_DEFS_VFS_PATH)
+            .ok()
+            .and_then(|json| AntivirusDatabase::from_json(&json).ok())
+            .unwrap_or_default();
 
         let mut kernel = Self {
             events: EventBus::new(),
@@ -78,6 +86,7 @@ impl BigKernel {
             mail,
             installed_apps,
             games_save,
+            antivirus,
             bbs_repo: BbsRepository::default_seeded(),
             bww: BwwRegistry::default_seeded(),
             scheduled_emails: Vec::new(),
@@ -126,6 +135,198 @@ impl BigKernel {
             });
         }
         newly_installed
+    }
+
+    /// Persiste `/sys/av_defs.json` no VFS.
+    pub fn save_antivirus_db(&mut self) {
+        if let Ok(json) = self.antivirus.to_json() {
+            let _ = self.vfs.write_system_file(AV_DEFS_VFS_PATH, &json);
+        }
+    }
+
+    /// Move um arquivo infectado para `/sys/quarantine/` e registra na base do BigDefender 97.
+    pub fn quarantine_file(
+        &mut self,
+        path: &str,
+        threat: &ThreatDefinition,
+    ) -> Result<String, String> {
+        let normalized = VirtualFileSystem::normalize_path("/", path);
+        let content = self
+            .vfs
+            .read_file(&normalized)
+            .map_err(|e| e.to_string())?;
+        let fname = normalized.rsplit('/').next().unwrap_or("arquivo");
+        let q_path = format!("{QUARANTINE_VFS_DIR}/{fname}.qtn");
+
+        self.vfs
+            .write_system_file(&q_path, &content)
+            .map_err(|e| e.to_string())?;
+        let _ = self.vfs.delete(&normalized);
+
+        let entry = AntivirusDatabase::make_quarantine_entry(
+            normalized.clone(),
+            q_path.clone(),
+            threat,
+        );
+        self.antivirus.quarantine.push(entry);
+        self.save_antivirus_db();
+        self.system_log.push(format!(
+            "[AV]   Arquivo '{normalized}' isolado em quarentena ({q_path})."
+        ));
+        self.events.emit(KernelEvent::ThreatResolved {
+            vfs_path: normalized,
+            threat_id: threat.threat_id.clone(),
+            action: "quarantined".to_string(),
+        });
+        Ok(q_path)
+    }
+
+    /// Restaura um arquivo da quarentena de volta para seu caminho original no VFS.
+    pub fn restore_from_quarantine(&mut self, quarantine_path: &str) -> Result<String, String> {
+        let idx = self
+            .antivirus
+            .quarantine
+            .iter()
+            .position(|e| e.quarantine_path == quarantine_path)
+            .ok_or_else(|| "Item nao encontrado na quarentena.".to_string())?;
+        let entry = self.antivirus.quarantine[idx].clone();
+        let content = self
+            .vfs
+            .read_file(&entry.quarantine_path)
+            .map_err(|e| e.to_string())?;
+
+        self.vfs
+            .write_file(&entry.original_path, &content)
+            .map_err(|e| e.to_string())?;
+        let _ = self.vfs.delete_system_file(&entry.quarantine_path);
+        self.antivirus.quarantine.remove(idx);
+        self.save_antivirus_db();
+        self.system_log.push(format!(
+            "[AV]   Arquivo restaurado da quarentena: {}",
+            entry.original_path
+        ));
+        self.events.emit(KernelEvent::ThreatRestored {
+            vfs_path: entry.original_path.clone(),
+            threat_id: entry.threat_id,
+        });
+        Ok(entry.original_path)
+    }
+
+    /// Desinfeta um arquivo removendo a assinatura maliciosa e preservando conteúdo legítimo/pistas.
+    pub fn cure_file(&mut self, path: &str, threat: &ThreatDefinition) -> Result<(), String> {
+        let normalized = VirtualFileSystem::normalize_path("/", path);
+        let content = self
+            .vfs
+            .read_file(&normalized)
+            .map_err(|e| e.to_string())?;
+        let cured = AntivirusDatabase::cure_content(&content, threat);
+        self.vfs
+            .write_file(&normalized, &cured)
+            .map_err(|e| e.to_string())?;
+        self.system_log.push(format!(
+            "[AV]   Arquivo '{normalized}' desinfetado de {}.",
+            threat.threat_id
+        ));
+        self.events.emit(KernelEvent::ThreatResolved {
+            vfs_path: normalized,
+            threat_id: threat.threat_id.clone(),
+            action: "cured".to_string(),
+        });
+        Ok(())
+    }
+
+    /// Registra uma nova assinatura de ameaça em tempo de execução (ex: via Lua `bigos.register_threat`).
+    pub fn register_threat(&mut self, def: ThreatDefinition) {
+        self.system_log.push(format!(
+            "[AV]   Nova assinatura registrada: {} ({})",
+            def.threat_id, def.threat_name
+        ));
+        self.antivirus.register_threat(def);
+        self.save_antivirus_db();
+    }
+
+    /// Injeta a assinatura de uma ameaça em um arquivo existente ou novo no VFS.
+    pub fn infect_file(&mut self, vfs_path: &str, threat_id: &str, payload_extra: &str) {
+        let normalized = VirtualFileSystem::normalize_path("/", vfs_path);
+        let signature = self
+            .antivirus
+            .definitions
+            .iter()
+            .find(|d| d.threat_id == threat_id)
+            .map(|d| d.signature_pattern.clone())
+            .unwrap_or_else(|| format!("SIG::{threat_id}"));
+
+        let existing = self.vfs.read_file(&normalized).unwrap_or_default();
+        if existing.contains(&signature) {
+            return;
+        }
+
+        let mut new_content = existing;
+        if !new_content.is_empty() && !new_content.ends_with('\n') {
+            new_content.push('\n');
+        }
+        new_content.push_str(&format!("{signature} :: {threat_id}\n"));
+        if !payload_extra.trim().is_empty() {
+            new_content.push_str(payload_extra);
+            if !new_content.ends_with('\n') {
+                new_content.push('\n');
+            }
+        }
+
+        if let Err(err) = self.vfs.write_file(&normalized, &new_content) {
+            self.system_log
+                .push(format!("[AV]   Falha ao infectar '{normalized}': {err}"));
+        } else {
+            self.system_log
+                .push(format!("[AV]   Assinatura '{threat_id}' injetada em '{normalized}'."));
+        }
+    }
+
+    /// Ativa ou desativa o estado visual leve de infecção narrativa (persistido em `/sys/av_defs.json`).
+    pub fn set_system_glitched(&mut self, enabled: bool, intensity: f32) {
+        self.antivirus.system_glitched = enabled;
+        self.antivirus.glitch_intensity = if enabled {
+            intensity.clamp(0.05, 1.0)
+        } else {
+            0.0
+        };
+        self.save_antivirus_db();
+    }
+
+    /// Procura arquivos `.def` em `/home/usuario/downloads/` e atualiza as vacinas do BigDefender 97.
+    pub fn update_av_definitions_from_downloads(&mut self) -> Result<(usize, String), String> {
+        let entries = self
+            .vfs
+            .list_dir(mail::DOWNLOADS_VFS_DIR, false)
+            .unwrap_or_default();
+        let def_files: Vec<String> = entries
+            .into_iter()
+            .filter(|e| !e.is_dir && e.name.ends_with(".def"))
+            .map(|e| e.path)
+            .collect();
+
+        if def_files.is_empty() {
+            return Err(
+                "Nenhum arquivo .def encontrado em /home/usuario/downloads/. Baixe 'vacinas_v105.def' na BBBS (Utilitarios)."
+                    .to_string(),
+            );
+        }
+
+        let mut total_added = 0usize;
+        for path in def_files {
+            if let Ok(content) = self.vfs.read_file(&path) {
+                total_added += self.antivirus.apply_def_file(&content)?;
+            }
+        }
+        self.save_antivirus_db();
+        let ver = self.antivirus.version.clone();
+        self.system_log.push(format!(
+            "[AV]   Vacinas atualizadas (+{total_added} definicoes): {ver}"
+        ));
+        self.events.emit(KernelEvent::VirusDefsUpdated {
+            new_version: ver.clone(),
+        });
+        Ok((total_added, ver))
     }
 
     /// Persiste `/sys/games_save.json` no VFS.

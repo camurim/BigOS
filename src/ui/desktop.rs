@@ -19,6 +19,7 @@ pub enum DesktopIconKind {
     BigoBrowser,
     Minesweeper,
     Snake,
+    Antivirus,
     Settings,
     Assistant,
 }
@@ -60,6 +61,10 @@ const DESKTOP_ICONS: &[DesktopIconDef] = &[
     DesktopIconDef {
         kind: DesktopIconKind::Snake,
         label: "BigSnake",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::Antivirus,
+        label: "BigDefender",
     },
     DesktopIconDef {
         kind: DesktopIconKind::Settings,
@@ -200,6 +205,9 @@ impl DesktopState {
                     }
                     DesktopIconKind::Snake => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Snake))
+                    }
+                    DesktopIconKind::Antivirus => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::Antivirus))
                     }
                     DesktopIconKind::Settings => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Settings))
@@ -557,6 +565,21 @@ fn draw_retro_icon(
                 Rect::from_min_size(Pos2::new(screen.right() - 10.0, screen.center().y - 3.0), Vec2::new(5.0, 5.0)),
                 CornerRadius::ZERO,
                 accent,
+            );
+        }
+        DesktopIconKind::Antivirus => {
+            // Escudo retrô chanfrado do BigDefender 97
+            let shield = Rect::from_min_max(
+                Pos2::new(rect.left() + 6.0, rect.top() + 2.0),
+                Pos2::new(rect.right() - 6.0, rect.bottom() - 2.0),
+            );
+            draw_bevel_rect(painter, shield, Color32::from_rgb(38, 132, 72), true, true);
+            painter.text(
+                shield.center(),
+                Align2::CENTER_CENTER,
+                "AV",
+                FontId::new(13.0, FontFamily::Monospace),
+                palette::TEXT_LIGHT,
             );
         }
         DesktopIconKind::Settings => {

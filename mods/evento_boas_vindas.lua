@@ -5,6 +5,8 @@
 local missao_neofetch_disparada = false
 local resposta_op_zero_agendada = false
 local segredo_concluido = false
+local anomalia_av_disparada = false
+local anomalia_av_curada = false
 
 bigos.log("[MOD] evento_boas_vindas.lua ativo — monitorando BigMail e Terminal...")
 
@@ -111,5 +113,91 @@ bigos.on_event("FileUnlocked", function(data)
             "MISSAO #1 CONCLUIDA",
             "Parabens! Voce quebrou a trava de /sys/.segredo.\nUm comprovante foi salvo em /home/usuario/missao_concluida.txt."
         )
+    end
+end)
+
+-- ============================================================================
+-- Arco Narrativo BigDefender 97: Infeccao Dinamica + Glitch + Desinfeccao
+-- ============================================================================
+
+local function disparar_anomalia_canal_09(origem)
+    if anomalia_av_disparada then
+        return
+    end
+    anomalia_av_disparada = true
+
+    -- 1. Registra uma assinatura de ameaca dinamica na base do BigDefender 97
+    bigos.register_threat({
+        threat_id = "WORM.CANAL09.GLITCH",
+        threat_name = "Canal09.VideoGlitch.Worm",
+        severity = "Critica",
+        signature_pattern = "BIGOS_SIG::WORM_CANAL09_GLITCH_97",
+        description = "Worm de interferencia CRT originado no Canal 09. Esconde uma chave de auditoria no payload.",
+        can_cure = true
+    })
+
+    -- 2. Injeta a assinatura em um arquivo suspeito no VFS
+    bigos.infect_file(
+        "/home/usuario/downloads/pacote_canal09.tmp",
+        "WORM.CANAL09.GLITCH",
+        "# Origem: " .. tostring(origem) .. "\n# Chave ofuscada aguardando desinfeccao no BigDefender 97."
+    )
+
+    -- 3. Ativa efeito visual sutil de glitch narrativo na UI ate o jogador curar a ameaca
+    bigos.set_system_glitched(true, 0.45)
+
+    bigos.big_say(
+        "Ei!! A tela comecou a piscar depois que voce mexeu nesse arquivo! Abre o BigDefender 97 e limpa '/home/usuario/downloads/pacote_canal09.tmp' AGORA!",
+        "Irritado"
+    )
+end
+
+-- Dispara a anomalia se o jogador extrair um anexo suspeito ou baixar um arquivo da BBBS
+bigos.on_event("AttachmentExtracted", function(data)
+    if data.filename == "turbo_ram_97.sh" or data.filename == "decodificador_sys.txt" then
+        disparar_anomalia_canal_09("anexo " .. tostring(data.filename))
+    end
+end)
+
+bigos.on_event("FileDownloaded", function(data)
+    if data.filename == "dossie_secreto.txt" or data.filename == "patch_seguranca.bin" then
+        disparar_anomalia_canal_09("download " .. tostring(data.filename))
+    end
+end)
+
+-- Quando o jogador cura uma ameaca critica no BigDefender 97, desativa o glitch e revela um codigo secreto
+bigos.on_event("ThreatResolved", function(data)
+    if data.action == "cured" and not anomalia_av_curada
+        and (data.threat_id == "WORM.CANAL09.GLITCH" or data.threat_id == "TROJAN.BIGODE.97")
+    then
+        anomalia_av_curada = true
+        bigos.set_system_glitched(false, 0.0)
+
+        bigos.vfs_write(
+            "/home/usuario/codigo_recuperado.txt",
+            "=== CODIGO RECUPERADO PELO BIGDEFENDER 97 ===\n\n" ..
+            "Ameaca desinfectada: " .. tostring(data.threat_id) .. "\n" ..
+            "Arquivo analisado:   " .. tostring(data.vfs_path) .. "\n\n" ..
+            "CODIGO DE ACESSO CANAL 09: BGD-97-OMEGA-404\n" ..
+            "Guarde este codigo para o proximo contato do Operador Zero.\n"
+        )
+
+        bigos.alert(
+            "BIGDEFENDER 97 // CODIGO REVELADO",
+            "A desinfeccao removeu a interferencia CRT e extraiu um codigo oculto!\n\nCodigo: BGD-97-OMEGA-404\nSalvo em /home/usuario/codigo_recuperado.txt"
+        )
+
+        bigos.schedule_email(3.0, {
+            id = "op_zero_av_cured",
+            sender_name = "Operador Zero",
+            sender_address = "op.zero@bigodecorp.intranet",
+            subject = "Bom trabalho com o BigDefender 97 — Codigo BGD-97-OMEGA-404",
+            timestamp = "14/10/1997 10:22",
+            starred = true,
+            body = "Vi nos logs do sistema que voce desinfectou a ameaca sem destruir o payload.\n\n" ..
+                "O codigo BGD-97-OMEGA-404 que voce recuperou confirma que o malware foi plantado\n" ..
+                "por dentro da propria Bigode Corp. Continue investigando a bww e a BBBS.\n\n" ..
+                "-- Op. Zero"
+        })
     end
 end)

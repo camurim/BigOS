@@ -553,6 +553,46 @@ impl BigBrain {
                 KernelEvent::BigCommentRequested { text } => {
                     self.say(BigMood::Sarcastico, text.clone(), Self::default_replies());
                 }
+                KernelEvent::AntivirusScanStarted { scan_type } if scan_type == "full" => {
+                    self.say(
+                        BigMood::Ranzinza,
+                        "La vamos nos vasculhar a bagunca que voce fez nesse disco...",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::ThreatDetected { .. } => {
+                    self.adjust_patience(-12);
+                    self.say(
+                        BigMood::Irritado,
+                        "EU SABIA! Voce sai clicando em qualquer porcaria da rede e olha o resultado! Tira essa coisa daqui antes que ela contamine meu bigode!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::ThreatResolved { action, .. } if action == "cured" => {
+                    self.adjust_patience(8);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Olha so, ate que voce tem algum instinto de sobrevivencia. E o que e esse texto que sobrou no arquivo?",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::ThreatRestored { .. } => {
+                    self.adjust_patience(-10);
+                    self.say(
+                        BigMood::Irritado,
+                        "Voce esta literalmente tirando o monstro da jaula. Nao diga que nao avisei.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::VirusDefsUpdated { new_version } => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        format!(
+                            "Vacinas atualizadas ({new_version}). Agora so falta uma vacina contra curiosidade excessiva."
+                        ),
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -828,5 +868,37 @@ mod tests {
         }]);
         assert_eq!(brain.humor, BigMood::Surpreso);
         assert!(brain.current_speech.contains("sinal estranho"));
+    }
+
+    #[test]
+    fn reacts_to_antivirus_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::AntivirusScanStarted {
+            scan_type: "full".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("vasculhar a bagunca"));
+
+        brain.on_events(&[KernelEvent::ThreatDetected {
+            vfs_path: "/home/usuario/downloads/utilitario_duvidoso.exe".to_string(),
+            threat_id: "TROJAN.BIGODE.97".to_string(),
+            threat_name: "Cavalo de Troia Bigode97".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("meu bigode"));
+
+        brain.on_events(&[KernelEvent::ThreatResolved {
+            vfs_path: "/home/usuario/downloads/utilitario_duvidoso.exe".to_string(),
+            threat_id: "TROJAN.BIGODE.97".to_string(),
+            action: "cured".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Surpreso);
+        assert!(brain.current_speech.contains("instinto de sobrevivencia"));
+
+        brain.on_events(&[KernelEvent::ThreatRestored {
+            vfs_path: "/home/usuario/downloads/utilitario_duvidoso.exe".to_string(),
+            threat_id: "TROJAN.BIGODE.97".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("jaula"));
     }
 }
