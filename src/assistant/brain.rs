@@ -593,6 +593,35 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::SystemOverloaded { .. } => {
+                    self.adjust_patience(-14);
+                    self.say(
+                        BigMood::Irritado,
+                        "Ei! O que voce fez?! Meu bigode esta quase derretendo aqui dentro! Abre o BigMonitor 97 e ve o que esta devorando a CPU!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::ProcessKillBlocked { process_name, .. }
+                    if process_name == "big_assistant.exe" =>
+                {
+                    self.adjust_patience(-15);
+                    self.say(
+                        BigMood::Irritado,
+                        "Tira o dedo desse botao! Eu sou literalmente a unica coisa inteligente rodando nessa maquina!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::ProcessKilled {
+                    was_narrative: true,
+                    ..
+                } => {
+                    self.adjust_patience(6);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Ufa... ate que enfim voce fez algo util. Mas e bom passar o BigDefender 97 para ter certeza de que isso nao deixou filhotes no disco.",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -900,5 +929,33 @@ mod tests {
             threat_id: "TROJAN.BIGODE.97".to_string(),
         }]);
         assert!(brain.current_speech.contains("jaula"));
+    }
+
+    #[test]
+    fn reacts_to_resource_monitor_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::SystemOverloaded {
+            cpu_percent: 93.4,
+            ram_percent: 62.0,
+            cause: "leak_sys_segredo.exe".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("BigMonitor 97"));
+
+        brain.on_events(&[KernelEvent::ProcessKillBlocked {
+            pid: 28,
+            process_name: "big_assistant.exe".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("unica coisa inteligente"));
+
+        brain.on_events(&[KernelEvent::ProcessKilled {
+            pid: 660,
+            process_name: "leak_sys_segredo.exe".to_string(),
+            was_narrative: true,
+        }]);
+        assert_eq!(brain.humor, BigMood::Sarcastico);
+        assert!(brain.current_speech.contains("filhotes no disco"));
     }
 }

@@ -35,6 +35,18 @@ pub enum ScriptAction {
         enabled: bool,
         intensity: f32,
     },
+    SpawnProcess {
+        name: String,
+        cpu: f32,
+        ram_kb: u32,
+        can_kill: bool,
+    },
+    KillProcessByName(String),
+    SetResourceStress {
+        stress_id: String,
+        cpu_extra: f32,
+        ram_extra_kb: u32,
+    },
     Log(String),
 }
 
@@ -301,6 +313,67 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.set_system_glitched: {e}"))?;
         }
 
+        // bigos.spawn_process({ name = "...", cpu = 78.5, ram_kb = 24000, can_kill = true })
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let name: String = tbl
+                        .get("name")
+                        .or_else(|_| tbl.get("process_name"))
+                        .unwrap_or_else(|_| "unknown_proc.exe".to_string());
+                    let cpu: f32 = tbl.get("cpu").unwrap_or(50.0);
+                    let ram_kb: u32 = tbl.get("ram_kb").unwrap_or(8_192);
+                    let can_kill: bool = tbl.get("can_kill").unwrap_or(true);
+                    acts.borrow_mut().push(ScriptAction::SpawnProcess {
+                        name,
+                        cpu,
+                        ram_kb,
+                        can_kill,
+                    });
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.spawn_process: {e}"))?;
+            bigos_table
+                .set("spawn_process", f)
+                .map_err(|e| format!("Erro expondo bigos.spawn_process: {e}"))?;
+        }
+
+        // bigos.kill_process(process_name)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, process_name: String| {
+                    acts.borrow_mut()
+                        .push(ScriptAction::KillProcessByName(process_name));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.kill_process: {e}"))?;
+            bigos_table
+                .set("kill_process", f)
+                .map_err(|e| format!("Erro expondo bigos.kill_process: {e}"))?;
+        }
+
+        // bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(
+                    move |_, (stress_id, cpu_extra, ram_extra_kb): (String, f32, Option<u32>)| {
+                        acts.borrow_mut().push(ScriptAction::SetResourceStress {
+                            stress_id,
+                            cpu_extra,
+                            ram_extra_kb: ram_extra_kb.unwrap_or(0),
+                        });
+                        Ok(())
+                    },
+                )
+                .map_err(|e| format!("Erro registrando bigos.set_resource_stress: {e}"))?;
+            bigos_table
+                .set("set_resource_stress", f)
+                .map_err(|e| format!("Erro expondo bigos.set_resource_stress: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -490,6 +563,11 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::ThreatResolved { .. } => "ThreatResolved",
         KernelEvent::ThreatRestored { .. } => "ThreatRestored",
         KernelEvent::VirusDefsUpdated { .. } => "VirusDefsUpdated",
+        KernelEvent::AntivirusScanFinished => "AntivirusScanFinished",
+        KernelEvent::SystemOverloaded { .. } => "SystemOverloaded",
+        KernelEvent::SystemLoadNormalized => "SystemLoadNormalized",
+        KernelEvent::ProcessKilled { .. } => "ProcessKilled",
+        KernelEvent::ProcessKillBlocked { .. } => "ProcessKillBlocked",
     }
 }
 
@@ -881,6 +959,29 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         KernelEvent::VirusDefsUpdated { new_version } => {
             tbl.set("new_version", new_version.as_str())?;
         }
+        KernelEvent::AntivirusScanFinished | KernelEvent::SystemLoadNormalized => {}
+        KernelEvent::SystemOverloaded {
+            cpu_percent,
+            ram_percent,
+            cause,
+        } => {
+            tbl.set("cpu_percent", *cpu_percent)?;
+            tbl.set("ram_percent", *ram_percent)?;
+            tbl.set("cause", cause.as_str())?;
+        }
+        KernelEvent::ProcessKilled {
+            pid,
+            process_name,
+            was_narrative,
+        } => {
+            tbl.set("pid", *pid)?;
+            tbl.set("process_name", process_name.as_str())?;
+            tbl.set("was_narrative", *was_narrative)?;
+        }
+        KernelEvent::ProcessKillBlocked { pid, process_name } => {
+            tbl.set("pid", *pid)?;
+            tbl.set("process_name", process_name.as_str())?;
+        }
     }
 
     Ok(tbl)
@@ -1012,6 +1113,28 @@ mod tests {
         assert!(cure_actions.iter().any(|a| matches!(
             a,
             ScriptAction::ScheduleEmail { message, .. } if message.id == "op_zero_av_cured"
+        )));
+
+        // Testa o arco narrativo do BigMonitor 97: visitar bww suspeita spawna processo armadilha
+        let trap_actions = engine.on_events(&[KernelEvent::WebPageVisited {
+            url: "bww://secreto.bww".to_string(),
+            is_bww: true,
+        }]);
+        assert!(trap_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::SpawnProcess { name, cpu, .. }
+                if name == "leak_sys_segredo.exe" && *cpu >= 80.0
+        )));
+
+        // Matar o processo narrativo grava a pista e dispara alerta
+        let killed_actions = engine.on_events(&[KernelEvent::ProcessKilled {
+            pid: 660,
+            process_name: "leak_sys_segredo.exe".to_string(),
+            was_narrative: true,
+        }]);
+        assert!(killed_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::VfsWrite { path, .. } if path == "/home/usuario/pista_processo.txt"
         )));
     }
 }

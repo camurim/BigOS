@@ -297,6 +297,25 @@ bigos.set_system_glitched(true, 0.45)
 
 ---
 
+### 2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)
+
+Permite que scripts em `./mods/` manipulem CPU, RAM e processos em tempo real para criar puzzles de sobrecarga (acima de 85% dispara `SystemOverloaded`; abaixo de 50% dispara `SystemLoadNormalized`).
+
+- `bigos.spawn_process(tabela_proc)`: injeta um processo narrativo na tabela do BigMonitor 97 (`{ name = "crypto_leak.exe", cpu = 78.5, ram_kb = 24000, can_kill = true }`).
+- `bigos.kill_process(process_name)`: remove um processo narrativo pelo nome via script.
+- `bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb)`: adiciona ou atualiza uma carga **anônima** (sem aparecer na lista de processos); passe `0, 0` para removê-la.
+
+```lua
+bigos.spawn_process({
+    name = "leak_sys_segredo.exe",
+    cpu = 86.0,
+    ram_kb = 22528,
+    can_kill = true
+})
+```
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -355,10 +374,19 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | Evento | Campos em `data` | Quando dispara |
 | :--- | :--- | :--- |
 | `AntivirusScanStarted` | `scan_type` (`"quick"`, `"full"`, `"custom"`) | Ao iniciar uma varredura no BigDefender 97. |
+| `AntivirusScanFinished` | *(apenas `type`)* | Ao concluir uma varredura no BigDefender 97. |
 | `ThreatDetected` | `vfs_path`, `threat_id`, `threat_name` | Quando a varredura encontra uma assinatura de vírus no VFS. |
 | `ThreatResolved` | `vfs_path`, `threat_id`, `action` (`"quarantined"`, `"cured"`, `"deleted"`) | Ao colocar em quarentena, curar ou excluir uma ameaça. |
 | `ThreatRestored` | `vfs_path`, `threat_id` | Ao restaurar um arquivo infectado da quarentena. |
 | `VirusDefsUpdated` | `new_version` | Ao atualizar a base de definições de vírus em `/sys/av_defs.json`. |
+
+### BigMonitor 97 (Recursos e Processos)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `SystemOverloaded` | `cpu_percent`, `ram_percent`, `cause` | Quando a CPU ultrapassa 85% pela primeira vez em um ciclo de sobrecarga. |
+| `SystemLoadNormalized` | *(apenas `type`)* | Quando a carga volta abaixo de 50% de CPU após uma sobrecarga. |
+| `ProcessKilled` | `pid`, `process_name`, `was_narrative` (`bool`) | Ao finalizar um processo no BigMonitor 97 ou via `bigos.kill_process`. |
+| `ProcessKillBlocked` | `pid`, `process_name` | Ao tentar finalizar um processo vital protegido pelo kernel (ex: `big_assistant.exe`). |
 
 ---
 

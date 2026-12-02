@@ -5,6 +5,7 @@ pub mod config;
 pub mod events;
 pub mod mail;
 pub mod process;
+pub mod resources;
 pub mod scripting;
 pub mod vfs;
 
@@ -18,6 +19,7 @@ use config::{SystemAppearance, APPEARANCE_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
 use mail::{EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
 use process::{AppKind, ProcessManager, WindowId};
+use resources::{KillProcessOutcome, LoadTransition, SystemResources};
 use vfs::{VfsError, VirtualFileSystem};
 
 const IDLE_TICK_INTERVAL_SECS: f64 = 30.0;
@@ -34,6 +36,7 @@ pub struct BigKernel {
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
     pub antivirus: AntivirusDatabase,
+    pub resources: SystemResources,
     pub bbs_repo: BbsRepository,
     pub bww: BwwRegistry,
     pub scheduled_emails: Vec<ScheduledEmail>,
@@ -87,6 +90,7 @@ impl BigKernel {
             installed_apps,
             games_save,
             antivirus,
+            resources: SystemResources::new(),
             bbs_repo: BbsRepository::default_seeded(),
             bww: BwwRegistry::default_seeded(),
             scheduled_emails: Vec::new(),
@@ -110,6 +114,7 @@ impl BigKernel {
             window_id: win_id,
             app: initial_app,
         });
+        kernel.resources.recompute(kernel.processes.windows());
 
         kernel
     }
@@ -290,7 +295,170 @@ impl BigKernel {
         } else {
             0.0
         };
+        if enabled {
+            let boost = (68.0 + self.antivirus.glitch_intensity * 18.0).clamp(72.0, 88.0);
+            self.resources.add_stress_modifier(
+                "glitch_worm_canal09",
+                "canal09_worm.exe",
+                boost,
+                14_336,
+                42.0,
+                28.0,
+                true,
+                self.processes.windows(),
+            );
+        } else {
+            self.resources
+                .remove_stress_modifier("glitch_worm_canal09", self.processes.windows());
+        }
         self.save_antivirus_db();
+        self.check_resource_load_transitions();
+    }
+
+    /// Injeta um processo narrativo no BigMonitor 97 (via `bigos.spawn_process`).
+    pub fn spawn_narrative_process(
+        &mut self,
+        name: &str,
+        cpu: f32,
+        ram_kb: u32,
+        can_kill: bool,
+    ) {
+        let mod_id = format!("lua_proc:{}", name.to_lowercase());
+        self.resources.add_stress_modifier(
+            mod_id,
+            name.to_string(),
+            cpu,
+            ram_kb,
+            (cpu * 0.35).clamp(0.0, 80.0),
+            (cpu * 0.20).clamp(0.0, 60.0),
+            can_kill,
+            self.processes.windows(),
+        );
+        self.system_log.push(format!(
+            "[MON]  Processo narrativo injetado: '{name}' (CPU +{cpu:.1}%, RAM {ram_kb} KB)."
+        ));
+        self.check_resource_load_transitions();
+    }
+
+    /// Remove um processo narrativo pelo nome (via `bigos.kill_process`).
+    pub fn kill_narrative_process_by_name(&mut self, process_name: &str) -> bool {
+        if let Some(KillProcessOutcome::NarrativeProcessKilled { pid, name, .. }) = self
+            .resources
+            .kill_narrative_by_name(process_name, self.processes.windows())
+        {
+            self.system_log.push(format!(
+                "[MON]  Processo narrativo '{name}' (PID {pid}) encerrado via script."
+            ));
+            self.events.emit(KernelEvent::ProcessKilled {
+                pid,
+                process_name: name,
+                was_narrative: true,
+            });
+            self.check_resource_load_transitions();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Define ou remove uma carga anônima de recursos (via `bigos.set_resource_stress`).
+    pub fn set_resource_stress(&mut self, stress_id: &str, cpu_extra: f32, ram_extra_kb: u32) {
+        self.resources.set_anonymous_stress(
+            stress_id,
+            cpu_extra,
+            ram_extra_kb,
+            self.processes.windows(),
+        );
+        self.system_log.push(format!(
+            "[MON]  Estresse anonimo '{stress_id}' atualizado (CPU +{cpu_extra:.1}%, RAM +{ram_extra_kb} KB)."
+        ));
+        self.check_resource_load_transitions();
+    }
+
+    /// Emite `SystemOverloaded` ou `SystemLoadNormalized` quando a CPU cruza os limiares (>85% / <50%).
+    pub fn check_resource_load_transitions(&mut self) {
+        if let Some(transition) = self.resources.take_load_transition() {
+            match transition {
+                LoadTransition::Overloaded {
+                    cpu_percent,
+                    ram_percent,
+                    cause,
+                } => {
+                    self.system_log.push(format!(
+                        "[MON]  ALERTA: Sistema sobrecarregado (CPU {cpu_percent:.1}%, RAM {ram_percent:.1}%, causa: {cause})."
+                    ));
+                    self.events.emit(KernelEvent::SystemOverloaded {
+                        cpu_percent,
+                        ram_percent,
+                        cause,
+                    });
+                }
+                LoadTransition::Normalized => {
+                    self.system_log
+                        .push("[MON]  Carga do sistema normalizada (<50% CPU).".to_string());
+                    self.events.emit(KernelEvent::SystemLoadNormalized);
+                }
+            }
+        }
+    }
+
+    /// Atualiza o simulador de recursos (CPU, RAM, Disco, Rede e processos).
+    pub fn update_resources(&mut self, dt_secs: f64) {
+        self.resources.update(dt_secs, self.processes.windows());
+        self.check_resource_load_transitions();
+    }
+
+    /// Tenta finalizar um processo pelo PID a partir do BigMonitor 97.
+    pub fn kill_simulated_process(&mut self, pid: u32) -> KillProcessOutcome {
+        let outcome = self.resources.kill_process(pid, self.processes.windows());
+        match &outcome {
+            KillProcessOutcome::ProtectedSystemProcess { pid, name } => {
+                self.system_log.push(format!(
+                    "[MON]  Tentativa bloqueada de encerrar processo vital '{name}' (PID {pid})."
+                ));
+                self.events.emit(KernelEvent::ProcessKillBlocked {
+                    pid: *pid,
+                    process_name: name.clone(),
+                });
+            }
+            KillProcessOutcome::NarrativeProcessKilled {
+                pid,
+                name,
+                modifier_id,
+            } => {
+                if modifier_id == "glitch_worm_canal09" {
+                    self.antivirus.system_glitched = false;
+                    self.antivirus.glitch_intensity = 0.0;
+                    self.save_antivirus_db();
+                }
+                self.system_log.push(format!(
+                    "[MON]  Processo suspeito '{name}' (PID {pid}) finalizado — sobrecarga aliviada."
+                ));
+                self.events.emit(KernelEvent::ProcessKilled {
+                    pid: *pid,
+                    process_name: name.clone(),
+                    was_narrative: true,
+                });
+                self.check_resource_load_transitions();
+            }
+            KillProcessOutcome::AppProcessKilled {
+                pid,
+                name,
+                window_id,
+            } => {
+                self.dispatch(SystemCommand::CloseWindow(*window_id));
+                self.system_log
+                    .push(format!("[MON]  Tarefa '{name}' (PID {pid}) encerrada."));
+                self.events.emit(KernelEvent::ProcessKilled {
+                    pid: *pid,
+                    process_name: name.clone(),
+                    was_narrative: false,
+                });
+                self.check_resource_load_transitions();
+            }
+            KillProcessOutcome::NotFound => {}
+        }
+        outcome
     }
 
     /// Procura arquivos `.def` em `/home/usuario/downloads/` e atualiza as vacinas do BigDefender 97.
@@ -709,6 +877,18 @@ impl BigKernel {
 
         // Promove eventos emitidos para o snapshot do frame atual
         self.events.flush_frame();
+
+        // Conecta o simulador de recursos automaticamente aos eventos do frame
+        let frame_snapshot = self.events.frame_events().to_vec();
+        if !frame_snapshot.is_empty() {
+            self.resources
+                .on_kernel_events(&frame_snapshot, self.processes.windows());
+        }
+        if !closed_windows.is_empty() {
+            self.resources.recompute(self.processes.windows());
+        }
+        self.check_resource_load_transitions();
+
         closed_windows
     }
 }

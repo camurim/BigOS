@@ -112,6 +112,7 @@ impl AntivirusState {
 
         if self.scan_index >= self.scan_queue.len() {
             self.scanning = false;
+            kernel.emit(KernelEvent::AntivirusScanFinished);
             if self.detected.is_empty() {
                 self.status_message = format!(
                     "Varredura concluida ({} arquivos): nenhuma ameaca encontrada!",

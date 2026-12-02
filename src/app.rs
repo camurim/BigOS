@@ -239,6 +239,24 @@ fn apply_script_actions(
             ScriptAction::SetSystemGlitched { enabled, intensity } => {
                 kernel.set_system_glitched(enabled, intensity);
             }
+            ScriptAction::SpawnProcess {
+                name,
+                cpu,
+                ram_kb,
+                can_kill,
+            } => {
+                kernel.spawn_narrative_process(&name, cpu, ram_kb, can_kill);
+            }
+            ScriptAction::KillProcessByName(name) => {
+                kernel.kill_narrative_process_by_name(&name);
+            }
+            ScriptAction::SetResourceStress {
+                stress_id,
+                cpu_extra,
+                ram_extra_kb,
+            } => {
+                kernel.set_resource_stress(&stress_id, cpu_extra, ram_extra_kb);
+            }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
             }
@@ -282,6 +300,7 @@ impl eframe::App for BigOsApp {
         }
         self.kernel.update_idle(dt, user_active);
         self.kernel.update_scheduled_emails(dt);
+        self.kernel.update_resources(dt);
 
         // 1. Barra inferior retrô (CDE/Workbench) com botão Iniciar, lista de janelas e relógio
         let (start_clicked, start_btn_rect) =

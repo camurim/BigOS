@@ -159,6 +159,22 @@ pub enum KernelEvent {
     VirusDefsUpdated {
         new_version: String,
     },
+    AntivirusScanFinished,
+    SystemOverloaded {
+        cpu_percent: f32,
+        ram_percent: f32,
+        cause: String,
+    },
+    SystemLoadNormalized,
+    ProcessKilled {
+        pid: u32,
+        process_name: String,
+        was_narrative: bool,
+    },
+    ProcessKillBlocked {
+        pid: u32,
+        process_name: String,
+    },
 }
 
 /// Barramento de eventos centralizado (por frame) do `BigKernel`.

@@ -7,6 +7,8 @@ local resposta_op_zero_agendada = false
 local segredo_concluido = false
 local anomalia_av_disparada = false
 local anomalia_av_curada = false
+local sobrecarga_bww_disparada = false
+local sobrecarga_bww_resolvida = false
 
 bigos.log("[MOD] evento_boas_vindas.lua ativo — monitorando BigMail e Terminal...")
 
@@ -199,5 +201,56 @@ bigos.on_event("ThreatResolved", function(data)
                 "por dentro da propria Bigode Corp. Continue investigando a bww e a BBBS.\n\n" ..
                 "-- Op. Zero"
         })
+    end
+end)
+
+-- ============================================================================
+-- Arco Narrativo BigMonitor 97: Processo Armadilha (92%+ CPU) e Pista no VFS
+-- ============================================================================
+
+local function disparar_processo_armadilha(origem)
+    if sobrecarga_bww_disparada then
+        return
+    end
+    sobrecarga_bww_disparada = true
+
+    bigos.log("[MOD] Processo armadilha acionado via " .. tostring(origem))
+    -- Injeta um processo misterioso que eleva a CPU total acima de 92% e da pista no nome
+    bigos.spawn_process({
+        name = "leak_sys_segredo.exe",
+        cpu = 86.0,
+        ram_kb = 22528,
+        can_kill = true
+    })
+end
+
+-- Visitar pagina suspeita na bww ou ler arquivo armadilha dispara sobrecarga de CPU
+bigos.on_event("WebPageVisited", function(data)
+    if data.url == "bww://secreto.bww" or data.url == "bww://canal09.bww" then
+        disparar_processo_armadilha("bww (" .. tostring(data.url) .. ")")
+    end
+end)
+
+bigos.on_event("FileRead", function(data)
+    if data.path == "/home/usuario/mensagem_misteriosa.txt" and data.success then
+        disparar_processo_armadilha("leitura de " .. tostring(data.path))
+    end
+end)
+
+-- Ao finalizar o processo suspeito no BigMonitor 97, grava pista no VFS e exibe alerta
+bigos.on_event("ProcessKilled", function(data)
+    if data.was_narrative and data.process_name == "leak_sys_segredo.exe" and not sobrecarga_bww_resolvida then
+        sobrecarga_bww_resolvida = true
+        bigos.vfs_write(
+            "/home/usuario/pista_processo.txt",
+            "=== RASTREAMENTO DO BIGMONITOR 97 ===\n\n" ..
+            "Processo encerrado: leak_sys_segredo.exe (PID " .. tostring(data.pid) .. ")\n" ..
+            "Diretorio de origem interceptado: /sys/.segredo\n\n" ..
+            "Dica: Verifique /sys com 'ls -a /sys' no Terminal e rode o BigDefender 97.\n"
+        )
+        bigos.alert(
+            "BIGMONITOR 97 // DUMP DE MEMORIA",
+            "O encerramento de 'leak_sys_segredo.exe' revelou uma pista!\nSalvo em /home/usuario/pista_processo.txt."
+        )
     end
 end)

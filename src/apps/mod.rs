@@ -6,6 +6,7 @@ pub mod file_manager;
 pub mod games;
 pub mod mail_client;
 pub mod notepad;
+pub mod resource_monitor;
 pub mod settings;
 pub mod terminal;
 
@@ -22,6 +23,7 @@ use crate::apps::games::minesweeper::MinesweeperState;
 use crate::apps::games::snake::SnakeState;
 use crate::apps::mail_client::MailClientState;
 use crate::apps::notepad::NotepadState;
+use crate::apps::resource_monitor::ResourceMonitorState;
 use crate::apps::settings::SettingsState;
 use crate::apps::terminal::TerminalState;
 use crate::assistant::BigAssistant;
@@ -43,6 +45,7 @@ pub struct AppRegistry {
     snakes: HashMap<WindowId, SnakeState>,
     arcades: HashMap<WindowId, BigArcadeState>,
     antiviruses: HashMap<WindowId, AntivirusState>,
+    resource_monitors: HashMap<WindowId, ResourceMonitorState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -59,6 +62,7 @@ impl AppRegistry {
             self.snakes.remove(id);
             self.arcades.remove(id);
             self.antiviruses.remove(id);
+            self.resource_monitors.remove(id);
             self.settings.remove(id);
         }
     }
@@ -127,6 +131,10 @@ impl AppRegistry {
             }
             AppKind::Antivirus => {
                 let state = self.antiviruses.entry(window_id).or_default();
+                state.show(ui, kernel);
+            }
+            AppKind::ResourceMonitor => {
+                let state = self.resource_monitors.entry(window_id).or_default();
                 state.show(ui, kernel);
             }
             AppKind::Assistant => {

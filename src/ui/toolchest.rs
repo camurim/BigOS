@@ -304,6 +304,53 @@ pub fn show_taskbar(
                                 text_dark,
                             );
 
+                            // Mini-medidor clicável de CPU ao lado do relógio (abre o BigMonitor 97)
+                            let (cpu_rect, cpu_resp) =
+                                ui.allocate_exact_size(Vec2::new(42.0, 24.0), Sense::click());
+                            draw_bevel_rect(
+                                ui.painter(),
+                                cpu_rect,
+                                egui::Color32::BLACK,
+                                false,
+                                true,
+                            );
+                            let plot = cpu_rect.shrink(3.0);
+                            let overloaded = kernel.resources.is_overloaded();
+                            let bar_color = if overloaded {
+                                egui::Color32::from_rgb(255, 56, 36)
+                            } else if kernel.resources.cpu_usage >= 50.0 {
+                                egui::Color32::from_rgb(245, 196, 32)
+                            } else {
+                                egui::Color32::from_rgb(0, 255, 0)
+                            };
+                            let samples = &kernel.resources.cpu_history;
+                            let sample_count = samples.len().min(18);
+                            if sample_count > 0 {
+                                let start = samples.len() - sample_count;
+                                let bar_w = (plot.width() / sample_count as f32).max(1.0);
+                                for (idx, val) in samples.iter().skip(start).enumerate() {
+                                    let h = ((val.clamp(0.0, 100.0) / 100.0) * plot.height())
+                                        .max(1.0);
+                                    let x = plot.left() + idx as f32 * bar_w;
+                                    let bar = Rect::from_min_max(
+                                        Pos2::new(x, plot.bottom() - h),
+                                        Pos2::new((x + bar_w - 0.5).max(x + 1.0), plot.bottom()),
+                                    );
+                                    ui.painter().rect_filled(bar, CornerRadius::ZERO, bar_color);
+                                }
+                            }
+                            if cpu_resp
+                                .on_hover_text(format!(
+                                    "BigMonitor 97 — CPU: {:.1}% | RAM: {} / {} KB (Clique para abrir)",
+                                    kernel.resources.cpu_usage,
+                                    kernel.resources.ram_used_kb,
+                                    kernel.resources.ram_total_kb
+                                ))
+                                .clicked()
+                            {
+                                kernel.dispatch(SystemCommand::OpenApp(AppKind::ResourceMonitor));
+                            }
+
                             // Indicador piscante de glitch narrativo (clique abre o BigDefender 97)
                             if kernel.antivirus.system_glitched {
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(220));
