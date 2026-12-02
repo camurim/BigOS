@@ -1,14 +1,29 @@
 # Documentação da API Lua — BigOS, Motor Narrativo e BigArcade
 
-O **BigOS** possui um motor de extensibilidade baseado em **Lua 5.4** (embutido estaticamente via `mlua` com feature `vendored`), permitindo criar histórias, missões, e-mails dinâmicos, sites na **Bigode Wide Web (`bww://`)**, arquivos na **BBBS** e minigames **`.bgame`** sem precisar recompilar o binário Rust.
+O **BigOS** possui um motor de extensibilidade baseado em **Lua 5.4** (embutido estaticamente via `mlua` com feature `vendored`), permitindo criar histórias, missões, e-mails dinâmicos (**BigMail**), sites na **Bigode Wide Web (`bww://`)** (**BigoBrowser 1.0**), arquivos na **BBBS**, ameaças/vírus narrativos (**BigDefender 97**), sobrecargas e processos suspeitos (**BigMonitor 97**) e minigames **`.bgame`** (**BigArcade Runtime**) sem precisar recompilar o binário Rust.
 
 Esta documentação cobre os dois ambientes Lua do BigOS:
 1. **Mods Narrativos (`./mods/*.lua`)** — expostos pela API global **`bigos.*`** e conectados ao `EventBus`.
 2. **BigScript Arcade / BigArcade Runtime (`*.bgame`)** — minigames 2D interpretados no VFS com a API global **`game.*`**.
 
+### Sumário
+- [1. Arquitetura, Sandbox e Persistência no VFS](#1-arquitetura-sandbox-e-persistência-no-vfs)
+- [2. API de Mods Narrativos (`bigos.*`)](#2-api-de-mods-narrativos-bigos)
+  - [2.1. Eventos e Logs](#21-eventos-e-logs)
+  - [2.2. Assistente Big, Pop-ups e VFS](#22-assistente-big-pop-ups-e-vfs)
+  - [2.3. BigMail (Correio Eletrônico Narrativo)](#23-bigmail-correio-eletrônico-narrativo)
+  - [2.4. BBBS (Área de Arquivos / Filebase)](#24-bbbs-área-de-arquivos--filebase)
+  - [2.5. BigoBrowser 1.0 e Bigode Wide Web (`bww://`)](#25-bigobrowser-10-e-bigode-wide-web-bww)
+  - [2.6. Consulta de Recordes e Conquistas de Jogos](#26-consulta-de-recordes-e-conquistas-de-jogos)
+  - [2.7. BigDefender 97 (Antivírus Narrativo e Efeito Glitch)](#27-bigdefender-97-antivírus-narrativo-e-efeito-glitch)
+  - [2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)](#28-bigmonitor-97-processos-narrativos-e-estresse-de-recursos)
+- [3. Catálogo Completo de Eventos do `EventBus`](#3-catálogo-completo-de-eventos-do-eventbus)
+- [4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)](#4-bigscript-arcade--runtime-de-minigames-bgame-game)
+- [5. Exemplos Completos de Integração Multi-App](#5-exemplos-completos-de-integração-multi-app)
+
 ---
 
-## 1. Arquitetura e Sandbox de Segurança
+## 1. Arquitetura, Sandbox e Persistência no VFS
 
 Tanto os mods em `./mods/` quanto os minigames `.bgame` rodam em VMs Lua **sandboxed** (`create_sandboxed_lua()`):
 
@@ -27,17 +42,34 @@ Todos os arquivos `.lua` encontrados são carregados em **ordem alfabética**. E
 ### Fluxo Reativo do Motor Narrativo
 
 ```text
-Ação do Jogador (Terminal / BigMail / BBBS / BigoBrowser / Jogos)
+Ação do Jogador (Terminal / BigMail / BBBS / BigoBrowser / Jogos / BigDefender 97 / BigMonitor 97)
         │
         ▼
   BigKernel EventBus  ──►  Assistente Big (reações de humor/paciência)
-        │
+        │              └──► SystemResources (CPU/RAM/Disco/Rede + processos de malware)
         ▼
   ScriptEngine (Lua)  ──►  Callbacks bigos.on_event(...)
         │
         ▼
-  Fila de ScriptAction ──► VFS, BigMail, BBBS, bww://, Alertas, BigSay
+  Fila de ScriptAction ──► VFS, BigMail, BBBS, bww://, BigDefender 97, BigMonitor 97, Alertas, BigSay
 ```
+
+### Aplicativos Integrados e Persistência no VFS
+
+Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de processo (`data.app`) e persistem estado no VFS em `/sys/`:
+
+| Aplicativo | `process_name` (`data.app`) | Persistência no VFS | Principais integrações Lua |
+| :--- | :--- | :--- | :--- |
+| **Terminal (`bigsh`)** | `bigsh` | — | `CommandExecuted`, `FileUnlocked`, `logs` |
+| **Explorador / Bloco de Notas** | `bigfm` / `bignote` | Todo o VFS | `FileRead`, `FileWritten`, `FileDeleted`, `bigos.open_file` |
+| **BigMail** | `bigmail` | `/sys/mail_db.json` | `bigos.send_email`, `bigos.schedule_email`, `EmailRead`, `EmailReplied`, `AttachmentExtracted` |
+| **BBBS (14400 bps)** | `bbbs` | `/sys/installed_apps.json` | `bigos.add_bbs_file`, `BbsConnected`, `FileDownloaded`, `AppInstalled` |
+| **BigoBrowser 1.0 (`bww://`)** | `bigobrowser` | `/sys/installed_apps.json` | `bigos.register_bww_page`, `WebPageVisited`, `BwwFormSubmitted`, `ExternalDownloadBlocked` |
+| **Jogos & BigArcade** | `big_mines`, `big_snake`, `bigarcade` | `/sys/games_save.json` | `bigos.get_game_high_score`, `bigos.is_game_milestone_done`, `GameMilestoneReached`, API `game.*` |
+| **BigDefender 97** | `bigdefender` | `/sys/av_defs.json`, `/sys/quarantine/` | `bigos.register_threat`, `bigos.infect_file`, `bigos.set_system_glitched`, `ThreatDetected`, `ThreatResolved` |
+| **BigMonitor 97** | `bigmonitor` | Memória (tempo real) | `bigos.spawn_process`, `bigos.kill_process`, `bigos.set_resource_stress`, `SystemOverloaded`, `ProcessKilled` |
+| **Painel de Controle** | `bigstyle` | `/sys/appearance.json` | `AppearanceChanged` |
+| **Assistente Big** | `big-assistant` | — | `bigos.big_say`, `BigSummoned`, `BigCommentRequested` |
 
 ---
 
@@ -125,7 +157,11 @@ Agenda a entrega do e-mail após `segundos` (ideal para simular respostas de NPC
 | `attachments` | `table[]` | Não | Lista de anexos (`filename`, `vfs_path`, `content`, `mime_hint`). |
 | `reply_options` | `table[]` | Não | Escolhas do modal narrativo (`choice_id`/`id`, `tone`, `label`, `reply_body`/`body`). |
 
-> **Dica narrativa**: Se o jogador escolher uma `reply_option` com `tone = "Sarcastico"`, o assistente Big reage automaticamente elogiando o tom!
+> **Dicas narrativas do BigMail**:
+> - Quando `bigos.send_email` ou `bigos.schedule_email` entrega uma mensagem, um **envelope piscante** aparece ao lado do relógio na barra de tarefas e o evento `EmailReceived` é disparado.
+> - Se o jogador escolher uma `reply_option` com `tone = "Sarcastico"`, o assistente **Big** reage automaticamente elogiando o tom.
+> - Clicar em **Salvar no VFS** ou **Abrir Anexo** dispara `AttachmentExtracted` — ótimo gancho para acionar infecções narrativas no **BigDefender 97** ou novos e-mails.
+> - Enviar um e-mail livre pelo botão **Nova Mensagem** dispara `CustomEmailSent` (`to`, `subject`, `body`), permitindo que mods criem respostas dinâmicas a endereços secretos (ex: `op.zero@bigodecorp.intranet`).
 
 ```lua
 bigos.schedule_email(4.0, {
@@ -280,7 +316,13 @@ Registra (ou atualiza pelo `threat_id`) uma assinatura de vírus em tempo de exe
 Injeta a assinatura da ameaça `threat_id` (previamente registrada) em um arquivo existente do VFS ou cria um novo arquivo em `vfs_path` com `payload_extra` opcional.
 
 #### `bigos.set_system_glitched(ativo, intensidade?)`
-Ativa (`true`) ou desativa (`false`) um overlay visual não-bloqueante de interferência CRT (scanlines, faixas de ruído e indicador piscante `!GLITCH!` na barra de tarefas). `intensidade` varia de `0.1` a `1.0` (padrão `0.5`).
+Ativa (`true`) ou desativa (`false`) um overlay visual não-bloqueante de interferência CRT (scanlines, faixas de ruído e indicador piscante `!GLITCH!` na barra de tarefas — clicar nele abre o BigDefender 97). `intensidade` varia de `0.1` a `1.0` (padrão `0.5`). Quando ativado, também injeta automaticamente o processo suspeito `canal09_worm.exe` no **BigMonitor 97**.
+
+> **Integração automática BigDefender 97 ↔ BigMonitor 97**:
+> - Durante uma varredura (`AntivirusScanStarted`), o **BigMonitor 97** eleva temporariamente o uso de **Disco (VFS)** e **CPU (~45%)** até `AntivirusScanFinished`.
+> - Ao detectar uma ameaça (`ThreatDetected`), o kernel injeta automaticamente um processo malicioso associado (ex: `bigode_miner.exe` para `TROJAN.BIGODE.97`, `net_sniffer.sys` para `MALWARE.CORP.SPY`, `bbbs_worm.exe` para `WORM.BBBS.X`).
+> - Ao resolver a ameaça (`ThreatResolved`: quarentena, cura ou exclusão), a carga associada é removida imediatamente do **BigMonitor 97**.
+> - Pacotes de atualização `.def` colocados em `/home/usuario/downloads/` (ex: `vacinas_v105.def` via BBBS ou `bigos.vfs_write`) podem ser aplicados pelo botão **Atualizar Vacinas** do BigDefender 97, disparando `VirusDefsUpdated`.
 
 ```lua
 bigos.register_threat({
@@ -299,19 +341,41 @@ bigos.set_system_glitched(true, 0.45)
 
 ### 2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)
 
-Permite que scripts em `./mods/` manipulem CPU, RAM e processos em tempo real para criar puzzles de sobrecarga (acima de 85% dispara `SystemOverloaded`; abaixo de 50% dispara `SystemLoadNormalized`).
+Permite que scripts em `./mods/` manipulem CPU, RAM (`65.536 KB` = 64 MB) e processos em tempo real para criar puzzles de investigação e sobrecarga. O `SystemResources` usa **histerese**:
+- Ao ultrapassar **85% de CPU** pela primeira vez no ciclo, dispara `SystemOverloaded { cpu_percent, ram_percent, cause }` (fazendo o **Big** reclamar e os gráficos do BigMonitor 97 pulsarem em âmbar/vermelho).
+- Quando a CPU retorna abaixo de **50%**, dispara `SystemLoadNormalized`.
 
-- `bigos.spawn_process(tabela_proc)`: injeta um processo narrativo na tabela do BigMonitor 97 (`{ name = "crypto_leak.exe", cpu = 78.5, ram_kb = 24000, can_kill = true }`).
-- `bigos.kill_process(process_name)`: remove um processo narrativo pelo nome via script.
-- `bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb)`: adiciona ou atualiza uma carga **anônima** (sem aparecer na lista de processos); passe `0, 0` para removê-la.
+#### `bigos.spawn_process(tabela_proc)`
+Injeta (ou atualiza pelo nome) um processo narrativo na aba **Processos** do BigMonitor 97, elevando imediatamente os gráficos de CPU, RAM, Disco e Rede.
+
+| Campo | Tipo | Padrão / Observação |
+| :--- | :--- | :--- |
+| `name` *(ou `process_name`)* | `string` | Nome exibido na tabela (ex: `"leak_sys_segredo.exe"`). Pode servir como pista de arquivo no VFS! |
+| `cpu` | `number` | Carga adicional de CPU em % (`0.0` a `95.0`, padrão `50.0`). |
+| `ram_kb` | `number` | Memória física consumida em KB (padrão `8192`). |
+| `can_kill` | `boolean` | Se `true` *(padrão)*, o jogador pode encerrá-lo pelo botão **Finalizar Tarefa** (disparando `ProcessKilled`). Se `false`, exibe alerta de processo protegido (disparando `ProcessKillBlocked`). |
+
+#### `bigos.kill_process(process_name)`
+Remove um processo narrativo pelo nome via script (case-insensitive), aliviando a sobrecarga e disparando `ProcessKilled` (`was_narrative = true`).
+
+#### `bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb?)`
+Adiciona ou atualiza uma **carga anônima** de recursos que eleva os gráficos de CPU/RAM **sem aparecer na tabela de processos** (ideal para mistérios onde o jogador precisa investigar o VFS ou o BigDefender 97). Passe `0, 0` para remover a carga pelo `stress_id`.
+
+> **Processos vitais protegidos**: `bigkernel.sys` (PID 1), `vfs_daemon.sys` (PID 4), `desktop_wm.exe` (PID 12) e `big_assistant.exe` (PID 28) possuem `can_kill = false`. Tentar finalizar `big_assistant.exe` dispara `ProcessKillBlocked` e faz o **Big** reagir imediatamente!
 
 ```lua
+-- Processo narrativo que eleva a CPU acima de 92% e dá pista de um arquivo no VFS
 bigos.spawn_process({
     name = "leak_sys_segredo.exe",
     cpu = 86.0,
     ram_kb = 22528,
     can_kill = true
 })
+
+-- Exemplo de carga anônima (e como removê-la depois)
+bigos.set_resource_stress("vazamento_oculto", 40.0, 12288)
+-- Para remover:
+-- bigos.set_resource_stress("vazamento_oculto", 0, 0)
 ```
 
 ---
@@ -447,7 +511,9 @@ Se um arquivo `.bgame` contiver erro de sintaxe ou falhar em `on_init`, `on_upda
 
 ---
 
-## 5. Exemplo Completo: Conectando Browser, BigArcade e BigMail
+## 5. Exemplos Completos de Integração Multi-App
+
+### 5.1. BigoBrowser + BigArcade + BigMail
 
 Exemplo de mod em `./mods/arco_firewall.lua` que reage à vitória no minigame `firewall_breaker.bgame` (baixado em `bww://jogos.bww`), libera uma nova página na `bww` e agenda um e-mail do Operador Zero:
 
@@ -476,6 +542,69 @@ bigos.on_event("GameMilestoneReached", function(data)
             subject = "Voce derrubou o Firewall! Acesse bww://cofre.bww",
             starred = true,
             body = "Incrivel! O cofre abriu em bww://cofre.bww. Abra no BigoBrowser agora."
+        })
+    end
+end)
+```
+
+### 5.2. BigMail + BigDefender 97 + BigMonitor 97 (Incidente de Segurança)
+
+Exemplo de arco completo (inspirado em `mods/evento_boas_vindas.lua`) conectando extração de anexo no **BigMail**, infecção dinâmica + glitch no **BigDefender 97** e sobrecarga de CPU no **BigMonitor 97**:
+
+```lua
+local incidente_ativo = false
+
+-- 1. Ao extrair um anexo suspeito no BigMail, injeta vírus + glitch CRT + processo de CPU
+bigos.on_event("AttachmentExtracted", function(data)
+    if data.filename == "turbo_ram_97.sh" and not incidente_ativo then
+        incidente_ativo = true
+
+        bigos.register_threat({
+            threat_id = "WORM.CANAL09.GLITCH",
+            threat_name = "Canal09.VideoGlitch.Worm",
+            severity = "Critica",
+            signature_pattern = "BIGOS_SIG::WORM_CANAL09_GLITCH_97",
+            description = "Worm de interferencia CRT originado no Canal 09.",
+            can_cure = true
+        })
+
+        bigos.infect_file(
+            "/home/usuario/downloads/pacote_canal09.tmp",
+            "WORM.CANAL09.GLITCH",
+            "# Codigo oculto liberado apos desinfeccao no BigDefender 97."
+        )
+
+        bigos.set_system_glitched(true, 0.45)
+        bigos.spawn_process({
+            name = "leak_sys_segredo.exe",
+            cpu = 86.0,
+            ram_kb = 22528,
+            can_kill = true
+        })
+    end
+end)
+
+-- 2. Ao finalizar o processo suspeito no BigMonitor 97, entrega uma pista no VFS
+bigos.on_event("ProcessKilled", function(data)
+    if data.was_narrative and data.process_name == "leak_sys_segredo.exe" then
+        bigos.vfs_write(
+            "/home/usuario/pista_processo.txt",
+            "Processo encerrado (PID " .. tostring(data.pid) .. "). Verifique /sys/.segredo e rode o BigDefender 97.\n"
+        )
+    end
+end)
+
+-- 3. Ao curar o arquivo no BigDefender 97, remove o glitch e agenda e-mail de recompensa
+bigos.on_event("ThreatResolved", function(data)
+    if data.action == "cured" and data.threat_id == "WORM.CANAL09.GLITCH" then
+        bigos.set_system_glitched(false, 0.0)
+        bigos.schedule_email(3.0, {
+            id = "op_zero_av_cured",
+            sender_name = "Operador Zero",
+            sender_address = "op.zero@bigodecorp.intranet",
+            subject = "Bom trabalho com o BigDefender 97",
+            starred = true,
+            body = "Voce desinfectou o worm e normalizou a CPU. Codigo: BGD-97-OMEGA-404."
         })
     end
 end)
