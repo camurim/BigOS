@@ -1,0 +1,26 @@
+[package]
+name = "bigos"
+version = "0.1.0"
+edition = "2024"
+description = "BigOS - Ambiente de desktop retrô anos 90 (IRIX 4Dwm / CDE / Amiga Workbench) em Rust puro com eframe/egui"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "x11",
+    "wayland",
+] }
+egui = "0.31"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

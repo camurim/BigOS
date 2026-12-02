@@ -1,0 +1,138 @@
+pub mod file_manager;
+pub mod notepad;
+pub mod settings;
+pub mod terminal;
+
+use std::collections::HashMap;
+
+use egui::{RichText, Ui, Vec2};
+
+use crate::apps::file_manager::FileManagerState;
+use crate::apps::notepad::NotepadState;
+use crate::apps::settings::SettingsState;
+use crate::apps::terminal::TerminalState;
+use crate::assistant::BigAssistant;
+use crate::kernel::events::SystemCommand;
+use crate::kernel::process::{AppKind, WindowId};
+use crate::kernel::BigKernel;
+use crate::ui::theme::{app_icon_texture, draw_bevel_rect, palette, retro_button};
+
+/// Registro de estado dos aplicativos internos ativos por `WindowId`.
+#[derive(Default)]
+pub struct AppRegistry {
+    terminals: HashMap<WindowId, TerminalState>,
+    file_managers: HashMap<WindowId, FileManagerState>,
+    notepads: HashMap<WindowId, NotepadState>,
+    settings: HashMap<WindowId, SettingsState>,
+}
+
+impl AppRegistry {
+    pub fn cleanup_closed(&mut self, closed: &[WindowId]) {
+        for id in closed {
+            self.terminals.remove(id);
+            self.file_managers.remove(id);
+            self.notepads.remove(id);
+            self.settings.remove(id);
+        }
+    }
+
+    pub fn show_app(
+        &mut self,
+        ui: &mut Ui,
+        window_id: WindowId,
+        app: &AppKind,
+        kernel: &mut BigKernel,
+        assistant: &mut BigAssistant,
+    ) {
+        match app {
+            AppKind::Terminal => {
+                let state = self.terminals.entry(window_id).or_default();
+                state.show(ui, kernel);
+            }
+            AppKind::FileManager { initial_dir } => {
+                let state = self
+                    .file_managers
+                    .entry(window_id)
+                    .or_insert_with(|| FileManagerState::new_at(initial_dir.clone()));
+                state.show(ui, kernel);
+            }
+            AppKind::Notepad { file_path } => {
+                let state = self
+                    .notepads
+                    .entry(window_id)
+                    .or_insert_with(|| NotepadState::open(file_path.clone(), kernel));
+                state.show(ui, kernel);
+            }
+            AppKind::Settings => {
+                let state = self
+                    .settings
+                    .entry(window_id)
+                    .or_insert_with(|| SettingsState::from_kernel(kernel));
+                state.show(ui, window_id, kernel);
+            }
+            AppKind::Assistant => {
+                assistant.show(ui, kernel);
+            }
+            AppKind::About => {
+                show_about_window(ui, window_id, kernel);
+            }
+        }
+    }
+}
+
+fn show_about_window(ui: &mut Ui, window_id: WindowId, kernel: &mut BigKernel) {
+    let banner_size = Vec2::new(ui.available_width(), 64.0);
+    let (banner_rect, _) = ui.allocate_exact_size(banner_size, egui::Sense::hover());
+    draw_bevel_rect(ui.painter(), banner_rect, palette::TITLE_ACTIVE, false, true);
+
+    let mut text_x = banner_rect.left() + 12.0;
+    if let Some(tex) = app_icon_texture(ui.ctx()) {
+        let icon_rect = egui::Rect::from_min_size(
+            egui::Pos2::new(banner_rect.left() + 8.0, banner_rect.top() + 8.0),
+            Vec2::new(48.0, 48.0),
+        );
+        ui.painter().image(
+            tex.id(),
+            icon_rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
+        text_x = icon_rect.right() + 12.0;
+    }
+
+    ui.painter().text(
+        egui::Pos2::new(text_x, banner_rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        "BigOS 0.1.0",
+        egui::FontId::new(16.0, egui::FontFamily::Monospace),
+        palette::TEXT_LIGHT,
+    );
+    ui.painter().text(
+        egui::Pos2::new(text_x, banner_rect.center().y + 11.0),
+        egui::Align2::LEFT_CENTER,
+        "Retro Workstation Environment (100% Rust)",
+        egui::FontId::new(11.0, egui::FontFamily::Monospace),
+        palette::BEVEL_LIGHT,
+    );
+
+    ui.add_space(8.0);
+    ui.label("Inspirado em: SGI IRIX 4Dwm, CDE e Amiga Workbench.");
+    ui.label("Arquitetura: kernel / ui / apps / assistant.");
+    ui.label(format!(
+        "Processos ativos: {}",
+        kernel.processes.windows().len()
+    ));
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new("Zero cantos arredondados. Bordas 3D chanfradas. Binario portavel.")
+            .small()
+            .color(palette::TEXT_MUTED),
+    );
+
+    ui.add_space(12.0);
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if retro_button(ui, "Fechar", Vec2::new(72.0, 24.0), false).clicked() {
+            kernel.dispatch(SystemCommand::CloseWindow(window_id));
+        }
+    });
+}

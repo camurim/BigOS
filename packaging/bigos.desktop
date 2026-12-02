@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BigOS
+GenericName=Retro Workstation Simulator
+Comment=Ambiente de desktop retrô anos 90 em Rust puro com assistente Big e mods Lua
+Exec=bigos
+Icon=bigos
+Terminal=false
+Categories=Game;System;Utility;
+Keywords=retro;workstation;irix;cde;os;rust;lua;
+StartupWMClass=bigos
+StartupNotify=true

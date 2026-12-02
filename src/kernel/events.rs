@@ -1,0 +1,129 @@
+use std::collections::VecDeque;
+
+use crate::kernel::config::SystemAppearance;
+use crate::kernel::process::{AppKind, WindowId};
+
+const MAX_HISTORY: usize = 128;
+
+/// Comandos de controle enviados ao `BigKernel` para alterar janelas ou estado do sistema.
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub enum SystemCommand {
+    OpenApp(AppKind),
+    OpenFile(String),
+    OpenFileManagerAt(String),
+    CloseWindow(WindowId),
+    FocusWindow(WindowId),
+    ToggleMinimizeWindow(WindowId),
+    ArrangeWindows,
+    RequestShutdown,
+    ApplyAppearance(SystemAppearance),
+    Log(String),
+}
+
+/// Eventos de domínio emitidos no barramento centralizado do BigOS.
+/// Qualquer módulo (Terminal, Apps, Assistente Big, futuro motor narrativo)
+/// pode emitir e reagir a estes eventos a cada frame sem acoplamento direto.
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub enum KernelEvent {
+    AppOpened {
+        window_id: WindowId,
+        app: AppKind,
+    },
+    CommandExecuted {
+        command: String,
+        args: Vec<String>,
+        cwd: String,
+        success: bool,
+    },
+    FileRead {
+        path: String,
+        success: bool,
+    },
+    FileWritten {
+        path: String,
+    },
+    FileDeleted {
+        path: String,
+        success: bool,
+    },
+    FileUnlocked {
+        path: String,
+    },
+    FileAccessDenied {
+        path: String,
+        reason: String,
+    },
+    WindowCloseAttempted {
+        window_id: WindowId,
+        app: AppKind,
+        allowed: bool,
+    },
+    IdleTick {
+        elapsed_secs: f64,
+    },
+    ShutdownRequested,
+    BigSummoned,
+    CoffeeBreakChosen,
+    SystemBooted {
+        is_restart: bool,
+    },
+    AppearanceChanged {
+        theme_name: String,
+        is_ugly: bool,
+    },
+}
+
+/// Barramento de eventos centralizado (por frame) do `BigKernel`.
+#[derive(Debug, Default)]
+pub struct EventBus {
+    pending_commands: VecDeque<SystemCommand>,
+    pending_events: VecDeque<KernelEvent>,
+    frame_events: Vec<KernelEvent>,
+    history: VecDeque<KernelEvent>,
+}
+
+impl EventBus {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Enfileira um comando de sistema para ser processado pelo `BigKernel`.
+    pub fn dispatch(&mut self, command: SystemCommand) {
+        self.pending_commands.push_back(command);
+    }
+
+    /// Emite um evento de domínio que será visível aos ouvintes no próximo ciclo de entrega.
+    pub fn emit(&mut self, event: KernelEvent) {
+        self.pending_events.push_back(event);
+    }
+
+    /// Drena todos os comandos pendentes para execução pelo `BigKernel`.
+    pub fn drain_commands(&mut self) -> Vec<SystemCommand> {
+        self.pending_commands.drain(..).collect()
+    }
+
+    /// Promove os eventos pendentes para o buffer do frame atual (`frame_events`)
+    /// e os arquiva no histórico circular.
+    pub fn flush_frame(&mut self) {
+        self.frame_events.clear();
+        while let Some(ev) = self.pending_events.pop_front() {
+            if self.history.len() >= MAX_HISTORY {
+                self.history.pop_front();
+            }
+            self.history.push_back(ev.clone());
+            self.frame_events.push(ev);
+        }
+    }
+
+    /// Eventos entregues no frame atual (leitura compartilhada sem acoplamento).
+    pub fn frame_events(&self) -> &[KernelEvent] {
+        &self.frame_events
+    }
+
+    /// Histórico recente de eventos do sistema.
+    pub fn history(&self) -> &VecDeque<KernelEvent> {
+        &self.history
+    }
+}
