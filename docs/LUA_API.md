@@ -19,6 +19,7 @@ Esta documentação cobre os três ambientes Lua do BigOS:
   - [2.7. BigDefender 97 (Antivírus Narrativo e Efeito Glitch)](#27-bigdefender-97-antivírus-narrativo-e-efeito-glitch)
   - [2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)](#28-bigmonitor-97-processos-narrativos-e-estresse-de-recursos)
   - [2.9. BigAmp 97 (Controle de Música por Mods)](#29-bigamp-97-controle-de-música-por-mods)
+  - [2.10. BigDev Studio (Desafios de Programação: BigFlow 97, BigBASIC, BigStudio RAD e BigASM)](#210-bigdev-studio-desafios-de-programação-bigflow-97-bigbasic-bigstudio-rad-e-bigasm)
 - [3. Catálogo Completo de Eventos do `EventBus`](#3-catálogo-completo-de-eventos-do-eventbus)
 - [4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)](#4-bigscript-arcade--runtime-de-minigames-bgame-game)
 - [5. BigAmp 97 — Chiptunes Programáveis `.bmusic` (`music.*`)](#5-bigamp-97--chiptunes-programáveis-bmusic-music)
@@ -45,7 +46,7 @@ Todos os arquivos `.lua` encontrados são carregados em **ordem alfabética**. E
 ### Fluxo Reativo do Motor Narrativo
 
 ```text
-Ação do Jogador (Terminal / BigMail / BBBS / BigoBrowser / Jogos / BigDefender 97 / BigMonitor 97)
+Ação do Jogador (Terminal / BigMail / BBBS / BigoBrowser / Jogos / BigDefender 97 / BigMonitor 97 / BigAmp 97 / BigDev Studio)
         │
         ▼
   BigKernel EventBus  ──►  Assistente Big (reações de humor/paciência)
@@ -54,7 +55,7 @@ Ação do Jogador (Terminal / BigMail / BBBS / BigoBrowser / Jogos / BigDefender
   ScriptEngine (Lua)  ──►  Callbacks bigos.on_event(...)
         │
         ▼
-  Fila de ScriptAction ──► VFS, BigMail, BBBS, bww://, BigDefender 97, BigMonitor 97, Alertas, BigSay
+  Fila de ScriptAction ──► VFS, BigMail, BBBS, bww://, BigDefender 97, BigMonitor 97, BigAmp 97, BigDev Studio, Alertas, BigSay
 ```
 
 ### Aplicativos Integrados e Persistência no VFS
@@ -404,15 +405,49 @@ end)
 
 ### 2.10. BigDev Studio (Desafios de Programação: BigFlow 97, BigBASIC, BigStudio RAD e BigASM)
 
-Permite que mods em `./mods/` desbloqueiem ferramentas de programação, registrem desafios dinâmicos e abram a IDE em momentos-chave da história:
+O **BigDev Studio** unifica 4 ambientes de programação retrô com desbloqueio progressivo (`bigdev_flow`, `bigdev_basic`, `bigdev_rad`, `bigdev_asm`) e progresso salvo em `/sys/dev_progress.json`:
 
+- **BigFlow 97**: programação visual por fluxograma com nós conectáveis (`Ler IN`, `Somar/Sub`, `Condição > X / == 0`, `Enviar OUT`, `Repetir`).
+- **BigBASIC**: BASIC clássico com números de linha (`10 LER X`, `20 LET X = X + 7`, `30 SE ... ENTAO IRPARA`, `40 ENVIAR X`, `50 FIM`) transpilado para Lua sandboxed.
+- **BigStudio RAD**: formulários retrô estilo Visual Basic 3.0 / HyperCard onde o jogador programa eventos `function on_click() ... end` usando a API local `form.*` (`form.read_in()`, `form.write_out(val)`, `form.set_display(texto)`, `form.set_led(bool)`).
+- **BigASM**: micro-assembly determinístico para o chip `Big86` (`ACC`, `DAT`, `IN`, `OUT`, `MOV`, `ADD`, `SUB`, `SWP`, `SAV`, `JMP`, `JEZ`, `JNZ`, `JGZ`, `JLZ`, `NOP`, limite de `500` ciclos).
+
+> **Proteção contra loop infinito**: tanto o **BigBASIC** quanto o **BigStudio RAD** utilizam `lua.set_hook` (`install_instruction_timeout`) para interromper loops infinitos (`while true do end`) sem travar a interface, disparando `DevChallengeFailed` e uma bronca do assistente **Big**.
+
+#### Funções expostas em `bigos.*`:
 - `bigos.unlock_app(app_id)`: instala/desbloqueia qualquer aplicativo ou módulo no `InstalledAppsRegistry`.
 - `bigos.unlock_dev_tool(tool_name)`: desbloqueia `"BigFlow"`, `"BigBasic"`, `"BigRad"` ou `"BigAsm"` no **BigDev Studio** e exibe alerta retrô ao jogador.
-- `bigos.register_dev_challenge(tabela_desafio)`: registra/atualiza um desafio com `id`, `title`, `briefing`, `tool`, `input`, `expected_output`, `starter_code` e `manual_hint`.
+- `bigos.register_dev_challenge(tabela_desafio)`: registra ou atualiza um desafio dinamicamente.
 - `bigos.open_dev_challenge(challenge_id)`: abre imediatamente o **BigDev Studio** já carregado no desafio e na ferramenta correspondente.
-- `bigos.is_challenge_solved(challenge_id) -> boolean`: consulta se o jogador já concluiu o desafio (persistido em `/sys/dev_progress.json`).
+- `bigos.is_challenge_solved(challenge_id) -> boolean`: consulta síncrona indicando se o desafio já foi resolvido.
 
-> **Sandbox do BigStudio RAD (`form.*`)**: os handlers `function on_click() ... end` têm acesso a `form.read_in()`, `form.write_out(val)`, `form.set_display(texto)` e `form.set_led(bool)`, com proteção contra loop infinito via `lua.set_hook` (tanto no **BigBASIC** quanto no **BigStudio RAD**).
+#### Campos aceitos em `bigos.register_dev_challenge(tabela_desafio)`:
+
+| Campo | Tipo | Padrão / Observação |
+| :--- | :--- | :--- |
+| `id` | `string` | Identificador único do desafio (ex: `"mod_decodificador_canal09"`). |
+| `title` | `string` | Título exibido no painel esquerdo do BigDev Studio. |
+| `briefing` | `string` | Descrição narrativa do problema. |
+| `tool` *(ou `required_tool`)* | `string` | `"BigFlow"`, `"BigBasic"`, `"BigRad"` ou `"BigAsm"`. |
+| `input` *(ou `input_stream`)* | `number[]` | Lista de inteiros fornecidos em `IN` / `LER` / `form.read_in()`. |
+| `expected_output` *(ou `output`)* | `number[]` | Sequência exata esperada em `OUT` para validar o desafio. |
+| `starter_code` | `string` | Código inicial pré-preenchido no editor. |
+| `manual_hint` | `string` | Dica exibida abaixo do briefing. |
+
+```lua
+bigos.unlock_dev_tool("BigBasic")
+bigos.register_dev_challenge({
+    id = "mod_decodificador_canal09",
+    title = "Missao Canal 09: Decodificador +10 (BigBASIC)",
+    briefing = "Some 10 a cada numero recebido em IN e envie para OUT.",
+    tool = "BigBasic",
+    input = { 5, 12, -3, 20 },
+    expected_output = { 15, 22, 7, 30 },
+    starter_code = "10 LER X\n20 ' Some 10 em X\n30 ENVIAR X\n40 IRPARA 10\n",
+    manual_hint = "Substitua a linha 20 por: 20 LET X = X + 10"
+})
+bigos.open_dev_challenge("mod_decodificador_canal09")
+```
 
 ---
 
@@ -428,6 +463,7 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `WindowCloseAttempted` | `window_id`, `app`, `allowed` (`bool`) | Ao fechar uma janela. |
 | `IdleTick` | `elapsed_secs` (`number`) | A cada 30s de inatividade do usuário. |
 | `ShutdownRequested` | *(apenas `type`)* | Ao clicar em **Desligar...** no Menu Iniciar. |
+| `FactoryResetRequested` | *(apenas `type`)* | Ao abrir a confirmação de **Resetar de Fábrica** no Menu Configurações ou Painel de Controle. |
 | `BigSummoned` | *(apenas `type`)* | Ao clicar em **Chamar o Big** no Menu Iniciar. |
 | `CoffeeBreakChosen` | *(apenas `type`)* | Ao confirmar a opção de café no modal de desligamento. |
 | `AppearanceChanged` | `theme_name` (`string`), `is_ugly` (`bool`) | Ao aplicar tema/aparência no Painel de Controle. |
@@ -734,6 +770,39 @@ bigos.on_event("ThreatResolved", function(data)
             starred = true,
             body = "Voce desinfectou o worm e normalizou a CPU. Codigo: BGD-97-OMEGA-404."
         })
+    end
+end)
+```
+
+### 6.3. BigMail + BigDev Studio (Puzzle Dinâmico de Programação)
+
+Exemplo de mod que desbloqueia o **BigBASIC**, registra e abre um desafio dinâmico quando o jogador lê um e-mail específico, e libera um arquivo secreto ao escutar `DevChallengeSolved`:
+
+```lua
+bigos.on_event("EmailRead", function(data)
+    if data.id == "op_zero_02" and not bigos.is_challenge_solved("mod_decodificador_canal09") then
+        bigos.unlock_dev_tool("BigBasic")
+        bigos.register_dev_challenge({
+            id = "mod_decodificador_canal09",
+            title = "Missao Canal 09: Decodificador +10 (BigBASIC)",
+            briefing = "Some 10 a cada numero recebido em IN e envie para OUT.",
+            tool = "BigBasic",
+            input = { 5, 12, -3, 20 },
+            expected_output = { 15, 22, 7, 30 },
+            starter_code = "10 LER X\n20 ' Some 10 em X aqui\n30 ENVIAR X\n40 IRPARA 10\n",
+            manual_hint = "Substitua a linha 20 por: 20 LET X = X + 10"
+        })
+        bigos.open_dev_challenge("mod_decodificador_canal09")
+    end
+end)
+
+bigos.on_event("DevChallengeSolved", function(data)
+    if data.challenge_id == "mod_decodificador_canal09" then
+        bigos.vfs_write(
+            "/home/usuario/downloads/chave_mestra_canal09.txt",
+            "CHAVE_MESTRA=BIGOS-97-DEV-MASTER\n"
+        )
+        bigos.big_say("Uau! Voce resolveu o decodificador e liberou a chave mestra!", "Surpreso")
     end
 end)
 ```
