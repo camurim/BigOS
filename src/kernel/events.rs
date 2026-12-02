@@ -73,6 +73,50 @@ pub enum KernelEvent {
         theme_name: String,
         is_ugly: bool,
     },
+    EmailReceived {
+        id: String,
+        sender: String,
+        subject: String,
+    },
+    EmailRead {
+        id: String,
+        subject: String,
+        folder: String,
+    },
+    EmailReplied {
+        id: String,
+        choice_id: String,
+        tone: String,
+    },
+    CustomEmailSent {
+        to: String,
+        subject: String,
+        body: String,
+    },
+    AttachmentExtracted {
+        filename: String,
+        vfs_path: String,
+    },
+    BbsConnected,
+    FileDownloaded {
+        source: String,
+        filename: String,
+        vfs_path: String,
+    },
+    AppInstalled {
+        app_id: String,
+    },
+    WebPageVisited {
+        url: String,
+        is_bww: bool,
+    },
+    BwwFormSubmitted {
+        url: String,
+        input: String,
+    },
+    ExternalDownloadBlocked {
+        url: String,
+    },
 }
 
 /// Barramento de eventos centralizado (por frame) do `BigKernel`.

@@ -71,6 +71,7 @@ pub struct BigBrain {
     idle_count: u32,
     praise_count: u32,
     theme_change_count: u32,
+    visited_real_web: bool,
 }
 
 impl Default for BigBrain {
@@ -96,6 +97,7 @@ impl BigBrain {
             idle_count: 0,
             praise_count: 0,
             theme_change_count: 0,
+            visited_real_web: false,
         }
     }
 
@@ -421,6 +423,106 @@ impl BigBrain {
                         );
                     }
                 }
+                KernelEvent::EmailReceived { sender, .. } => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        format!(
+                            "Chegou correio de '{sender}'. Aposto que e mais cobranca ou alguem reclamando do seu trabalho."
+                        ),
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::EmailRead { folder, .. } if folder.eq_ignore_ascii_case("Spam") => {
+                    self.adjust_patience(-8);
+                    self.say(
+                        BigMood::Ranzinza,
+                        "Voce realmente vai abrir um e-mail da pasta Spam? Depois nao diga que eu nao avisei quando o sistema der tela azul.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::AttachmentExtracted { filename, .. } => {
+                    let lower = filename.to_lowercase();
+                    if lower.contains("turbo_ram")
+                        || lower.ends_with(".sh")
+                        || lower.contains("pista")
+                        || lower.contains("decodificador")
+                        || lower.contains("segredo")
+                    {
+                        self.adjust_patience(-10);
+                        self.say(
+                            BigMood::Irritado,
+                            format!(
+                                "Voce realmente vai abrir '{filename}'? Depois nao diga que eu nao avisei quando o sistema der tela azul."
+                            ),
+                            Self::default_replies(),
+                        );
+                    }
+                }
+                KernelEvent::EmailReplied { tone, .. } => {
+                    if tone.to_lowercase().contains("sarcast") {
+                        self.adjust_patience(6);
+                        self.say(
+                            BigMood::Sarcastico,
+                            "Gostei do tom. Finalmente esta aprendendo comigo.",
+                            Self::default_replies(),
+                        );
+                    }
+                }
+                KernelEvent::BbsConnected => {
+                    self.adjust_patience(-5);
+                    self.say(
+                        BigMood::Ranzinza,
+                        "Cuidado para nao ocupar a linha telefonica o dia inteiro! E se o RH tentar passar um fax?!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::AppInstalled { app_id } if app_id == "bigobrowser" => {
+                    self.adjust_patience(-6);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Otimo, agora voce tem um navegador para perder tempo na rede. Adeus produtividade.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::FileDownloaded { filename, .. } => {
+                    if filename.contains("dossie") || filename.contains("secreto") {
+                        self.adjust_patience(-8);
+                        self.say(
+                            BigMood::Irritado,
+                            format!(
+                                "Baixando '{filename}' da BBBS?! Isso definitivamente nao estava aprovado no formulario em 3 vias."
+                            ),
+                            Self::default_replies(),
+                        );
+                    }
+                }
+                KernelEvent::WebPageVisited { url, is_bww } => {
+                    if !is_bww && !self.visited_real_web {
+                        self.visited_real_web = true;
+                        self.say(
+                            BigMood::Surpreso,
+                            "Ei, isso nao parece a Bigode Wide Web... onde voce esta se metendo? Cuidado com esse HTML moderno ai fora!",
+                            Self::default_replies(),
+                        );
+                    } else if *is_bww && (url.contains("intranet") || url.contains("confidencial")) {
+                        self.adjust_patience(-6);
+                        self.say(
+                            BigMood::Ranzinza,
+                            format!(
+                                "Bela tentativa acessando '{url}'. Essa area da bww e restrita a engenheiros autorizados!"
+                            ),
+                            Self::default_replies(),
+                        );
+                    }
+                }
+                KernelEvent::ExternalDownloadBlocked { .. } => {
+                    self.adjust_patience(-8);
+                    self.say(
+                        BigMood::Irritado,
+                        "Erro 403-BIG: O modem de 14.4k nao aguenta baixar a internet moderna. Fique nos arquivos autorizados da bww!",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -615,5 +717,62 @@ mod tests {
         }]);
         assert_eq!(brain.humor, BigMood::Ranzinza);
         assert!(brain.current_speech.contains("desfile de moda"));
+    }
+
+    #[test]
+    fn reacts_to_email_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::EmailReceived {
+            id: "x".to_string(),
+            sender: "Chefe".to_string(),
+            subject: "Urgente".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("Chegou correio"));
+
+        brain.on_events(&[KernelEvent::EmailRead {
+            id: "spam_ram_97".to_string(),
+            subject: "RAM".to_string(),
+            folder: "Spam".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("tela azul"));
+
+        brain.on_events(&[KernelEvent::EmailReplied {
+            id: "op_zero_01".to_string(),
+            choice_id: "op_zero_sarcastico".to_string(),
+            tone: "Sarcastico".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("Gostei do tom"));
+    }
+
+    #[test]
+    fn reacts_to_bbs_connected_and_bigobrowser_install() {
+        let mut brain = BigBrain::new();
+        brain.on_events(&[KernelEvent::BbsConnected]);
+        assert_eq!(brain.humor, BigMood::Ranzinza);
+        assert!(brain.current_speech.contains("linha telefonica"));
+
+        brain.on_events(&[KernelEvent::AppInstalled {
+            app_id: "bigobrowser".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Sarcastico);
+        assert!(brain.current_speech.contains("navegador"));
+    }
+
+    #[test]
+    fn reacts_to_real_web_visit_and_blocked_external_download() {
+        let mut brain = BigBrain::new();
+        brain.on_events(&[KernelEvent::WebPageVisited {
+            url: "http://info.cern.ch".to_string(),
+            is_bww: false,
+        }]);
+        assert_eq!(brain.humor, BigMood::Surpreso);
+        assert!(brain.current_speech.contains("Bigode Wide Web"));
+
+        brain.on_events(&[KernelEvent::ExternalDownloadBlocked {
+            url: "https://example.com/app.zip".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("403-BIG"));
     }
 }

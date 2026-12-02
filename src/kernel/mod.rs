@@ -1,11 +1,19 @@
+pub mod apps_registry;
+pub mod bww;
 pub mod config;
 pub mod events;
+pub mod mail;
 pub mod process;
 pub mod scripting;
 pub mod vfs;
 
+use apps_registry::{
+    BbsRepository, DownloadableItem, InstalledAppsRegistry, INSTALLED_APPS_VFS_PATH,
+};
+use bww::{BwwPage, BwwRegistry};
 use config::{SystemAppearance, APPEARANCE_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
+use mail::{EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
 use process::{AppKind, ProcessManager, WindowId};
 use vfs::{VfsError, VirtualFileSystem};
 
@@ -19,6 +27,12 @@ pub struct BigKernel {
     pub vfs: VirtualFileSystem,
     pub processes: ProcessManager,
     pub appearance: SystemAppearance,
+    pub mail: MailDatabase,
+    pub installed_apps: InstalledAppsRegistry,
+    pub bbs_repo: BbsRepository,
+    pub bww: BwwRegistry,
+    pub scheduled_emails: Vec<ScheduledEmail>,
+    pub has_new_mail_notification: bool,
     pub system_log: Vec<String>,
     idle_seconds: f64,
     next_idle_threshold: f64,
@@ -38,12 +52,28 @@ impl BigKernel {
             .ok()
             .and_then(|json| SystemAppearance::from_json(&json).ok())
             .unwrap_or_default();
+        let mail = vfs
+            .read_file(MAIL_DB_VFS_PATH)
+            .ok()
+            .and_then(|json| MailDatabase::from_json(&json).ok())
+            .unwrap_or_default();
+        let installed_apps = vfs
+            .read_file(INSTALLED_APPS_VFS_PATH)
+            .ok()
+            .and_then(|json| InstalledAppsRegistry::from_json(&json).ok())
+            .unwrap_or_default();
 
         let mut kernel = Self {
             events: EventBus::new(),
             vfs,
             processes: ProcessManager::new(),
             appearance,
+            mail,
+            installed_apps,
+            bbs_repo: BbsRepository::default_seeded(),
+            bww: BwwRegistry::default_seeded(),
+            scheduled_emails: Vec::new(),
+            has_new_mail_notification: false,
             system_log: vec![
                 "[BOOT] BigKernel 0.1.0 inicializado.".to_string(),
                 "[VFS]  Sistema de arquivos virtual montado em '/'.".to_string(),
@@ -65,6 +95,98 @@ impl BigKernel {
         });
 
         kernel
+    }
+
+    /// Persiste a caixa postal atual em `/sys/mail_db.json` no VFS.
+    pub fn save_mail_db(&mut self) {
+        if let Ok(json) = self.mail.to_json() {
+            let _ = self.vfs.write_system_file(MAIL_DB_VFS_PATH, &json);
+        }
+    }
+
+    /// Instala um aplicativo dinâmico, persiste `/sys/installed_apps.json` e emite `AppInstalled`.
+    pub fn install_app(&mut self, app_id: &str) -> bool {
+        let newly_installed = self.installed_apps.install(app_id);
+        if let Ok(json) = self.installed_apps.to_json() {
+            let _ = self.vfs.write_system_file(INSTALLED_APPS_VFS_PATH, &json);
+        }
+        if newly_installed {
+            self.system_log
+                .push(format!("[PKG]  Aplicativo '{app_id}' instalado no BigOS."));
+            self.events.emit(KernelEvent::AppInstalled {
+                app_id: app_id.to_string(),
+            });
+        }
+        newly_installed
+    }
+
+    /// Registra ou atualiza uma página da Bigode Wide Web (`bww://`) via Lua.
+    pub fn register_bww_page(&mut self, page: BwwPage) {
+        self.system_log.push(format!(
+            "[BWW]  Pagina registrada: {} ({})",
+            page.url, page.title
+        ));
+        self.bww.register_page(page);
+    }
+
+    /// Adiciona um novo arquivo baixável à filebase da BBBS (ex: via Lua `bigos.add_bbs_file`).
+    pub fn add_bbs_file(&mut self, item: DownloadableItem) {
+        self.system_log.push(format!(
+            "[BBBS] Novo arquivo adicionado a filebase: {} ({} KB)",
+            item.filename, item.size_kb
+        ));
+        self.bbs_repo.add_file(item);
+    }
+
+    /// Injeta um novo e-mail na caixa postal, persiste em `/sys/mail_db.json`,
+    /// ativa a notificação visual na barra de tarefas e emite `EmailReceived`.
+    pub fn deliver_email(&mut self, msg: EmailMessage) {
+        let sender = msg.sender_name.clone();
+        let subject = msg.subject.clone();
+        let id = self.mail.push_incoming(msg);
+        self.save_mail_db();
+        self.has_new_mail_notification = true;
+        self.system_log
+            .push(format!("[MAIL] Novo e-mail recebido de '{sender}': {subject}"));
+        self.events.emit(KernelEvent::EmailReceived {
+            id,
+            sender,
+            subject,
+        });
+    }
+
+    /// Agenda o recebimento de um e-mail após `delay_secs` segundos.
+    pub fn schedule_email(&mut self, delay_secs: f64, message: EmailMessage) {
+        let clamped = delay_secs.max(0.0);
+        if clamped <= 0.0 {
+            self.deliver_email(message);
+        } else {
+            self.scheduled_emails.push(ScheduledEmail {
+                remaining_secs: clamped,
+                message,
+            });
+        }
+    }
+
+    /// Atualiza o temporizador de e-mails agendados e entrega os que venceram.
+    pub fn update_scheduled_emails(&mut self, dt_secs: f64) {
+        if self.scheduled_emails.is_empty() {
+            return;
+        }
+        let dt = dt_secs.max(0.0);
+        let mut ready = Vec::new();
+        let mut i = 0;
+        while i < self.scheduled_emails.len() {
+            self.scheduled_emails[i].remaining_secs -= dt;
+            if self.scheduled_emails[i].remaining_secs <= 0.0 {
+                ready.push(self.scheduled_emails.remove(i).message);
+            } else {
+                i += 1;
+            }
+        }
+        for msg in ready {
+            self.deliver_email(msg);
+        }
     }
 
     /// Envia um comando de sistema ao `BigKernel`.

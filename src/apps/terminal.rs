@@ -266,6 +266,7 @@ impl TerminalState {
                 self.lines.push("  whoami                - Identifica o usuario atual".to_string());
                 self.lines.push("  neofetch              - Especificacoes da estacao BigOS".to_string());
                 self.lines.push("  elogiar-big           - Envia um elogio oficial ao Big".to_string());
+                self.lines.push("  bigobrowser           - Abre o BigoBrowser 1.0 (se instalado)".to_string());
                 self.lines.push("  ps / logs / events    - Processos, logs e EventBus".to_string());
                 self.lines.push("  vfs-json              - Serializa o VFS em JSON".to_string());
                 self.lines.push("  clear                 - Limpa a tela do console".to_string());
@@ -537,6 +538,21 @@ impl TerminalState {
                 }
                 for line in reply.lines() {
                     self.lines.push(format!("[Big] {line}"));
+                }
+            }
+            "bigobrowser" => {
+                if kernel.installed_apps.is_installed("bigobrowser") {
+                    kernel.dispatch(crate::kernel::events::SystemCommand::OpenApp(
+                        crate::kernel::process::AppKind::BigoBrowser,
+                    ));
+                    self.lines
+                        .push("Iniciando BigoBrowser 1.0 (bww://portal.bww)...".to_string());
+                } else {
+                    success = false;
+                    self.lines.push(
+                        "bigobrowser: aplicativo nao instalado! Baixe-o pela BBBS em [F] -> Internet & Rede."
+                            .to_string(),
+                    );
                 }
             }
             "clear" => {

@@ -14,6 +14,9 @@ pub enum DesktopIconKind {
     Terminal,
     Files,
     Notes,
+    BigMail,
+    Bbbs,
+    BigoBrowser,
     Settings,
     Assistant,
 }
@@ -35,6 +38,18 @@ const DESKTOP_ICONS: &[DesktopIconDef] = &[
     DesktopIconDef {
         kind: DesktopIconKind::Notes,
         label: "Notas.txt",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::BigMail,
+        label: "BigMail",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::Bbbs,
+        label: "BBBS",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::BigoBrowser,
+        label: "BigoBrowser",
     },
     DesktopIconDef {
         kind: DesktopIconKind::Settings,
@@ -109,17 +124,30 @@ impl DesktopState {
         );
 
         let icon_origin = Pos2::new(desktop_rect.right() - 102.0, desktop_rect.top() + 18.0);
-        let tile_size = Vec2::new(84.0, 76.0);
-        let vertical_gap = 12.0;
+        let tile_size = Vec2::new(84.0, 74.0);
+        let vertical_gap = 10.0;
 
         let mut any_icon_clicked = false;
         let sel_bg = SystemAppearance::color(appearance.title_active);
         let bevel_light = SystemAppearance::color(appearance.bevel_light);
+        let unread_mail = kernel.mail.total_unread_inbox();
+        let browser_installed = kernel.installed_apps.is_installed("bigobrowser");
 
-        for (idx, icon_def) in DESKTOP_ICONS.iter().enumerate() {
+        let mut visible_slot = 0usize;
+        for icon_def in DESKTOP_ICONS.iter() {
+            if icon_def.kind == DesktopIconKind::BigoBrowser && !browser_installed {
+                continue;
+            }
+            let max_rows = ((desktop_rect.height() - 36.0) / (tile_size.y + vertical_gap))
+                .floor()
+                .max(1.0) as usize;
+            let col = visible_slot / max_rows;
+            let row = visible_slot % max_rows;
+            visible_slot += 1;
+
             let pos = Pos2::new(
-                icon_origin.x,
-                icon_origin.y + idx as f32 * (tile_size.y + vertical_gap),
+                icon_origin.x - col as f32 * (tile_size.x + 12.0),
+                icon_origin.y + row as f32 * (tile_size.y + vertical_gap),
             );
             let rect = Rect::from_min_size(pos, tile_size);
             let response = ui.allocate_rect(rect, Sense::click());
@@ -143,6 +171,15 @@ impl DesktopState {
                     DesktopIconKind::Notes => kernel.dispatch(SystemCommand::OpenFile(
                         "/home/usuario/Notas.txt".to_string(),
                     )),
+                    DesktopIconKind::BigMail => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::MailClient))
+                    }
+                    DesktopIconKind::Bbbs => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::BbsClient))
+                    }
+                    DesktopIconKind::BigoBrowser => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::BigoBrowser))
+                    }
                     DesktopIconKind::Settings => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Settings))
                     }
@@ -171,7 +208,7 @@ impl DesktopState {
                 Pos2::new(rect.center().x, rect.top() + 27.0),
                 Vec2::new(46.0, 38.0),
             );
-            draw_retro_icon(&painter, glyph_rect, icon_def.kind, &appearance);
+            draw_retro_icon(&painter, glyph_rect, icon_def.kind, &appearance, unread_mail);
 
             let label_rect = Rect::from_min_max(
                 Pos2::new(rect.left() + 2.0, rect.bottom() - 20.0),
@@ -324,6 +361,7 @@ fn draw_retro_icon(
     rect: Rect,
     kind: DesktopIconKind,
     appearance: &SystemAppearance,
+    unread_mail: usize,
 ) {
     let surface = SystemAppearance::color(appearance.surface);
     let surface_dark = SystemAppearance::color(appearance.surface_dark);
@@ -380,6 +418,95 @@ fn draw_retro_icon(
                     Stroke::new(1.5_f32, title_active),
                 );
             }
+        }
+        DesktopIconKind::BigMail => {
+            // Envelope retrô: fechado com badge de não lidos ou aberto quando tudo lido
+            let env = Rect::from_min_max(
+                Pos2::new(rect.left() + 2.0, rect.top() + 8.0),
+                Pos2::new(rect.right() - 2.0, rect.bottom() - 2.0),
+            );
+            draw_bevel_rect(painter, env, palette::INPUT_BG, true, true);
+            let flap_stroke = Stroke::new(1.5_f32, title_active);
+            if unread_mail > 0 {
+                // Envelope fechado com aba em V
+                painter.line_segment(
+                    [Pos2::new(env.left() + 2.0, env.top() + 2.0), env.center()],
+                    flap_stroke,
+                );
+                painter.line_segment(
+                    [Pos2::new(env.right() - 2.0, env.top() + 2.0), env.center()],
+                    flap_stroke,
+                );
+                // Badge numérico de mensagens não lidas no canto superior direito
+                let badge = Rect::from_min_size(
+                    Pos2::new(rect.right() - 18.0, rect.top()),
+                    Vec2::new(18.0, 15.0),
+                );
+                painter.rect_filled(badge, CornerRadius::ZERO, Color32::from_rgb(204, 44, 40));
+                painter.rect_stroke(
+                    badge,
+                    CornerRadius::ZERO,
+                    Stroke::new(1.0_f32, palette::BORDER_DARK),
+                    StrokeKind::Inside,
+                );
+                painter.text(
+                    badge.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{unread_mail}"),
+                    FontId::new(10.0, FontFamily::Monospace),
+                    palette::TEXT_LIGHT,
+                );
+            } else {
+                // Envelope aberto (aba levantada para cima)
+                let tip = Pos2::new(env.center().x, rect.top() + 1.0);
+                painter.line_segment([Pos2::new(env.left() + 2.0, env.top()), tip], flap_stroke);
+                painter.line_segment([Pos2::new(env.right() - 2.0, env.top()), tip], flap_stroke);
+            }
+        }
+        DesktopIconKind::Bbbs => {
+            // Modem / Terminal ANSI azul escuro com LEDs
+            let box_rect = Rect::from_min_max(
+                Pos2::new(rect.left() + 2.0, rect.top() + 3.0),
+                Pos2::new(rect.right() - 2.0, rect.bottom() - 3.0),
+            );
+            draw_bevel_rect(painter, box_rect, Color32::from_rgb(8, 16, 44), true, true);
+            painter.text(
+                Pos2::new(box_rect.center().x, box_rect.top() + 12.0),
+                Align2::CENTER_CENTER,
+                "BBBS",
+                FontId::new(11.0, FontFamily::Monospace),
+                Color32::from_rgb(85, 255, 255),
+            );
+            // LEDs de modem na base (verde/amarelo/vermelho)
+            for (i, col) in [
+                Color32::from_rgb(85, 255, 85),
+                Color32::from_rgb(255, 255, 85),
+                Color32::from_rgb(255, 85, 85),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let led = Rect::from_min_size(
+                    Pos2::new(box_rect.left() + 7.0 + i as f32 * 9.0, box_rect.bottom() - 8.0),
+                    Vec2::new(5.0, 4.0),
+                );
+                painter.rect_filled(led, CornerRadius::ZERO, *col);
+            }
+        }
+        DesktopIconKind::BigoBrowser => {
+            // Globo retrô da Bigode Wide Web (bww)
+            let frame = Rect::from_min_max(
+                Pos2::new(rect.left() + 4.0, rect.top() + 2.0),
+                Pos2::new(rect.right() - 4.0, rect.bottom() - 2.0),
+            );
+            draw_bevel_rect(painter, frame, title_active, true, true);
+            painter.text(
+                frame.center(),
+                Align2::CENTER_CENTER,
+                "bww",
+                FontId::new(12.0, FontFamily::Monospace),
+                Color32::from_rgb(255, 255, 110),
+            );
         }
         DesktopIconKind::Settings => {
             // Monitor com paleta de cores retrô (Style Manager / Propriedades de Vídeo)

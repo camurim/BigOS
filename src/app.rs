@@ -5,6 +5,7 @@ use egui::{CentralPanel, Context, Frame};
 use crate::apps::AppRegistry;
 use crate::assistant::brain::BigMood;
 use crate::assistant::BigAssistant;
+use crate::kernel::apps_registry::{InstalledAppsRegistry, INSTALLED_APPS_VFS_PATH};
 use crate::kernel::config::{SystemAppearance, APPEARANCE_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
@@ -47,18 +48,30 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None);
+        let app = Self::build_fresh_session(false, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
 
-    fn build_fresh_session(is_restart: bool, persisted_appearance: Option<SystemAppearance>) -> Self {
+    fn build_fresh_session(
+        is_restart: bool,
+        persisted_appearance: Option<SystemAppearance>,
+        persisted_apps: Option<InstalledAppsRegistry>,
+    ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
             if let Ok(json) = saved.to_json() {
                 let _ = kernel.vfs.write_system_file(APPEARANCE_VFS_PATH, &json);
             }
             kernel.appearance = saved;
+        }
+        if let Some(saved_apps) = persisted_apps {
+            if let Ok(json) = saved_apps.to_json() {
+                let _ = kernel
+                    .vfs
+                    .write_system_file(INSTALLED_APPS_VFS_PATH, &json);
+            }
+            kernel.installed_apps = saved_apps;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -108,7 +121,7 @@ impl BigOsApp {
     }
 
     fn restart_session(&mut self, ctx: &Context) {
-        // Preserva /sys/appearance.json através do reinício da sessão
+        // Preserva /sys/appearance.json e /sys/installed_apps.json através do reinício
         let saved_appearance = self
             .kernel
             .vfs
@@ -116,8 +129,15 @@ impl BigOsApp {
             .ok()
             .and_then(|json| SystemAppearance::from_json(&json).ok())
             .or_else(|| Some(self.kernel.appearance.clone()));
+        let saved_apps = self
+            .kernel
+            .vfs
+            .read_file(INSTALLED_APPS_VFS_PATH)
+            .ok()
+            .and_then(|json| InstalledAppsRegistry::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.installed_apps.clone()));
 
-        *self = Self::build_fresh_session(true, saved_appearance);
+        *self = Self::build_fresh_session(true, saved_appearance, saved_apps);
         apply_appearance(ctx, &self.kernel.appearance);
     }
 }
@@ -154,6 +174,21 @@ fn apply_script_actions(
             ScriptAction::OpenFile(path) => {
                 kernel.dispatch(SystemCommand::OpenFile(path));
             }
+            ScriptAction::SendEmail(msg) => {
+                kernel.deliver_email(msg);
+            }
+            ScriptAction::ScheduleEmail {
+                delay_secs,
+                message,
+            } => {
+                kernel.schedule_email(delay_secs, message);
+            }
+            ScriptAction::AddBbsFile(item) => {
+                kernel.add_bbs_file(item);
+            }
+            ScriptAction::RegisterBwwPage(page) => {
+                kernel.register_bww_page(page);
+            }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
             }
@@ -187,9 +222,14 @@ impl eframe::App for BigOsApp {
             SystemLifecycle::Running => {}
         }
 
-        // Modo econômico sob demanda no desktop (atualiza a cada 1s para o relógio/idle)
-        ctx.request_repaint_after(Duration::from_secs(1));
+        // Modo econômico sob demanda no desktop (atualiza mais rápido se houver e-mails agendados)
+        if self.kernel.scheduled_emails.is_empty() {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
         self.kernel.update_idle(dt, user_active);
+        self.kernel.update_scheduled_emails(dt);
 
         // 1. Barra inferior retrô (CDE/Workbench) com botão Iniciar, lista de janelas e relógio
         let (start_clicked, start_btn_rect) =

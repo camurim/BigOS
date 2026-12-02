@@ -33,7 +33,7 @@ impl ToolchestState {
         let width = 166.0;
         let header_h = 24.0;
         let item_h = 26.0;
-        let item_count = 6;
+        let item_count = 7;
         let height = if self.collapsed {
             header_h + 6.0
         } else {
@@ -116,12 +116,13 @@ impl ToolchestState {
                 }
 
                 if !self.collapsed {
-                    let entries: [(&str, SystemCommand); 6] = [
+                    let entries: [(&str, SystemCommand); 7] = [
                         ("Terminal", SystemCommand::OpenApp(AppKind::Terminal)),
                         (
                             "Arquivos",
                             SystemCommand::OpenApp(AppKind::file_manager_home()),
                         ),
+                        ("BigMail", SystemCommand::OpenApp(AppKind::MailClient)),
                         (
                             "LEIA-ME.txt",
                             SystemCommand::OpenFile("/home/usuario/LEIA-ME.txt".to_string()),
@@ -302,6 +303,43 @@ pub fn show_taskbar(
                                 FontId::new(12.5, FontFamily::Monospace),
                                 text_dark,
                             );
+
+                            // Notificação visual retrô: envelope piscante ao lado do relógio quando chega e-mail novo
+                            if kernel.has_new_mail_notification {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(350));
+                                let blink_on = ((ui.ctx().input(|i| i.time) * 2.4) as u64) % 2 == 0;
+                                let (env_rect, env_resp) =
+                                    ui.allocate_exact_size(Vec2::new(28.0, 24.0), Sense::click());
+                                let env_bg = if blink_on {
+                                    SystemAppearance::color(app.accent)
+                                } else {
+                                    surface_light
+                                };
+                                draw_bevel_rect(ui.painter(), env_rect, env_bg, true, true);
+                                let inner = env_rect.shrink(4.0);
+                                let stroke = Stroke::new(1.2_f32, text_dark);
+                                ui.painter().rect_stroke(
+                                    inner,
+                                    CornerRadius::ZERO,
+                                    stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+                                ui.painter().line_segment(
+                                    [inner.left_top(), inner.center()],
+                                    stroke,
+                                );
+                                ui.painter().line_segment(
+                                    [inner.right_top(), inner.center()],
+                                    stroke,
+                                );
+                                if env_resp
+                                    .on_hover_text("Novo correio no BigMail! Clique para abrir")
+                                    .clicked()
+                                {
+                                    kernel.has_new_mail_notification = false;
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::MailClient));
+                                }
+                            }
 
                             if retro_button(ui, "Big AI", Vec2::new(66.0, 24.0), false).clicked() {
                                 kernel.dispatch(SystemCommand::OpenApp(AppKind::Assistant));

@@ -1,4 +1,7 @@
+pub mod bbs_client;
+pub mod browser;
 pub mod file_manager;
+pub mod mail_client;
 pub mod notepad;
 pub mod settings;
 pub mod terminal;
@@ -7,7 +10,10 @@ use std::collections::HashMap;
 
 use egui::{RichText, Ui, Vec2};
 
+use crate::apps::bbs_client::BbsClientState;
+use crate::apps::browser::BigoBrowserState;
 use crate::apps::file_manager::FileManagerState;
+use crate::apps::mail_client::MailClientState;
 use crate::apps::notepad::NotepadState;
 use crate::apps::settings::SettingsState;
 use crate::apps::terminal::TerminalState;
@@ -23,6 +29,9 @@ pub struct AppRegistry {
     terminals: HashMap<WindowId, TerminalState>,
     file_managers: HashMap<WindowId, FileManagerState>,
     notepads: HashMap<WindowId, NotepadState>,
+    mail_clients: HashMap<WindowId, MailClientState>,
+    bbs_clients: HashMap<WindowId, BbsClientState>,
+    browsers: HashMap<WindowId, BigoBrowserState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -32,6 +41,9 @@ impl AppRegistry {
             self.terminals.remove(id);
             self.file_managers.remove(id);
             self.notepads.remove(id);
+            self.mail_clients.remove(id);
+            self.bbs_clients.remove(id);
+            self.browsers.remove(id);
             self.settings.remove(id);
         }
     }
@@ -69,6 +81,18 @@ impl AppRegistry {
                     .entry(window_id)
                     .or_insert_with(|| SettingsState::from_kernel(kernel));
                 state.show(ui, window_id, kernel);
+            }
+            AppKind::MailClient => {
+                let state = self.mail_clients.entry(window_id).or_default();
+                state.show(ui, kernel);
+            }
+            AppKind::BbsClient => {
+                let state = self.bbs_clients.entry(window_id).or_default();
+                state.show(ui, window_id, kernel);
+            }
+            AppKind::BigoBrowser => {
+                let state = self.browsers.entry(window_id).or_default();
+                state.show(ui, kernel);
             }
             AppKind::Assistant => {
                 assistant.show(ui, kernel);

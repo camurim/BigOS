@@ -8,6 +8,9 @@ pub enum AppKind {
     Terminal,
     FileManager { initial_dir: String },
     Notepad { file_path: String },
+    MailClient,
+    BbsClient,
+    BigoBrowser,
     Settings,
     Assistant,
     About,
@@ -29,6 +32,9 @@ impl AppKind {
                 format!("Notas - {name}")
             }
             AppKind::Settings => "Painel de Controle - Aparencia".to_string(),
+            AppKind::MailClient => "BigMail - Correio Eletronico".to_string(),
+            AppKind::BbsClient => "BBBS Terminal - 14400 bps".to_string(),
+            AppKind::BigoBrowser => "BigoBrowser 1.0 - Bigode Wide Web".to_string(),
             AppKind::Assistant => "Big - Assistente Virtual".to_string(),
             AppKind::About => "Sobre o BigOS".to_string(),
         }
@@ -40,6 +46,9 @@ impl AppKind {
             AppKind::FileManager { .. } => [480.0, 330.0],
             AppKind::Notepad { .. } => [500.0, 360.0],
             AppKind::Settings => [560.0, 440.0],
+            AppKind::MailClient => [680.0, 460.0],
+            AppKind::BbsClient => [660.0, 460.0],
+            AppKind::BigoBrowser => [640.0, 440.0],
             AppKind::Assistant => [430.0, 380.0],
             AppKind::About => [390.0, 260.0],
         }
@@ -51,6 +60,9 @@ impl AppKind {
             AppKind::FileManager { .. } => "bigfm",
             AppKind::Notepad { .. } => "bignote",
             AppKind::Settings => "bigstyle",
+            AppKind::MailClient => "bigmail",
+            AppKind::BbsClient => "bbbs",
+            AppKind::BigoBrowser => "bigobrowser",
             AppKind::Assistant => "big-assistant",
             AppKind::About => "big-about",
         }
@@ -102,7 +114,15 @@ impl ProcessManager {
 
     /// Abre um aplicativo (ou foca a janela existente caso seja singleton como Assistant/About).
     pub fn spawn(&mut self, app: AppKind) -> WindowId {
-        if matches!(app, AppKind::Assistant | AppKind::About | AppKind::Settings) {
+        if matches!(
+            app,
+            AppKind::Assistant
+                | AppKind::About
+                | AppKind::Settings
+                | AppKind::MailClient
+                | AppKind::BbsClient
+                | AppKind::BigoBrowser
+        ) {
             if let Some(existing_id) = self.windows.iter().find(|w| w.app == app).map(|w| w.id) {
                 self.restore_and_focus(existing_id);
                 return existing_id;

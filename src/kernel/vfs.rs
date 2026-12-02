@@ -187,6 +187,7 @@ impl VirtualFileSystem {
         let _ = vfs.insert_dir_raw("/bin", "root", Permissions::read_only());
         let _ = vfs.insert_dir_raw("/home", "root", Permissions::read_only());
         let _ = vfs.insert_dir_raw("/home/usuario", "usuario", Permissions::default());
+        let _ = vfs.insert_dir_raw("/home/usuario/downloads", "usuario", Permissions::default());
         let _ = vfs.insert_dir_raw("/sys", "root", Permissions::read_only());
         let _ = vfs.insert_dir_raw("/docs", "root", Permissions::read_only());
         let _ = vfs.insert_dir_raw("/docs/wallpapers", "usuario", Permissions::default());
@@ -295,6 +296,24 @@ impl VirtualFileSystem {
         let _ = vfs.insert_file_raw(
             "/sys/appearance.json",
             &crate::kernel::config::SystemAppearance::default()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
+        let _ = vfs.insert_file_raw(
+            "/sys/mail_db.json",
+            &crate::kernel::mail::MailDatabase::default_seeded()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
+        let _ = vfs.insert_file_raw(
+            "/sys/installed_apps.json",
+            &crate::kernel::apps_registry::InstalledAppsRegistry::default()
                 .to_json()
                 .unwrap_or_default(),
             "root",

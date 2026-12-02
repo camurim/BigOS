@@ -5,16 +5,25 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, LuaOptions, RegistryKey, StdLib, Table};
 
+use crate::kernel::apps_registry::{BbsCategory, DownloadableItem};
+use crate::kernel::bww::{BwwBlock, BwwPage};
 use crate::kernel::events::KernelEvent;
+use crate::kernel::mail::{
+    EmailAttachment, EmailMessage, MailFolder, ReplyChoice, DOWNLOADS_VFS_DIR,
+};
 
 /// Ações emitidas por scripts Lua (`mods/*.lua`) através da API `bigos.*`.
 /// São coletadas e aplicadas de forma segura pelo `BigOsApp` / `BigKernel`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ScriptAction {
     BigSay { text: String, mood: Option<String> },
     VfsWrite { path: String, content: String },
     ShowAlert { title: String, message: String },
     OpenFile(String),
+    SendEmail(EmailMessage),
+    ScheduleEmail { delay_secs: f64, message: EmailMessage },
+    AddBbsFile(DownloadableItem),
+    RegisterBwwPage(BwwPage),
     Log(String),
 }
 
@@ -132,6 +141,69 @@ impl ScriptEngine {
             bigos_table
                 .set("log", f)
                 .map_err(|e| format!("Erro expondo bigos.log: {e}"))?;
+        }
+
+        // bigos.send_email(tabela_dados)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let msg = parse_lua_email(&tbl)?;
+                    q.borrow_mut().push(ScriptAction::SendEmail(msg));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.send_email: {e}"))?;
+            bigos_table
+                .set("send_email", f)
+                .map_err(|e| format!("Erro expondo bigos.send_email: {e}"))?;
+        }
+
+        // bigos.schedule_email(segundos, tabela_dados)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, (delay_secs, tbl): (f64, Table)| {
+                    let msg = parse_lua_email(&tbl)?;
+                    q.borrow_mut().push(ScriptAction::ScheduleEmail {
+                        delay_secs,
+                        message: msg,
+                    });
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.schedule_email: {e}"))?;
+            bigos_table
+                .set("schedule_email", f)
+                .map_err(|e| format!("Erro expondo bigos.schedule_email: {e}"))?;
+        }
+
+        // bigos.add_bbs_file(tabela_dados)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let item = parse_lua_bbs_file(&tbl)?;
+                    q.borrow_mut().push(ScriptAction::AddBbsFile(item));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.add_bbs_file: {e}"))?;
+            bigos_table
+                .set("add_bbs_file", f)
+                .map_err(|e| format!("Erro expondo bigos.add_bbs_file: {e}"))?;
+        }
+
+        // bigos.register_bww_page(url, tabela_pagina)
+        {
+            let q = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, (url, tbl): (String, Table)| {
+                    let page = parse_lua_bww_page(url, &tbl)?;
+                    q.borrow_mut().push(ScriptAction::RegisterBwwPage(page));
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.register_bww_page: {e}"))?;
+            bigos_table
+                .set("register_bww_page", f)
+                .map_err(|e| format!("Erro expondo bigos.register_bww_page: {e}"))?;
         }
 
         lua.globals()
@@ -296,7 +368,187 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::CoffeeBreakChosen => "CoffeeBreakChosen",
         KernelEvent::SystemBooted { .. } => "SystemBooted",
         KernelEvent::AppearanceChanged { .. } => "AppearanceChanged",
+        KernelEvent::EmailReceived { .. } => "EmailReceived",
+        KernelEvent::EmailRead { .. } => "EmailRead",
+        KernelEvent::EmailReplied { .. } => "EmailReplied",
+        KernelEvent::CustomEmailSent { .. } => "CustomEmailSent",
+        KernelEvent::AttachmentExtracted { .. } => "AttachmentExtracted",
+        KernelEvent::BbsConnected => "BbsConnected",
+        KernelEvent::FileDownloaded { .. } => "FileDownloaded",
+        KernelEvent::AppInstalled { .. } => "AppInstalled",
+        KernelEvent::WebPageVisited { .. } => "WebPageVisited",
+        KernelEvent::BwwFormSubmitted { .. } => "BwwFormSubmitted",
+        KernelEvent::ExternalDownloadBlocked { .. } => "ExternalDownloadBlocked",
     }
+}
+
+fn parse_lua_bww_page(url: String, tbl: &Table) -> mlua::Result<BwwPage> {
+    let title: String = tbl.get("title").unwrap_or_else(|_| url.clone());
+    let mut blocks = Vec::new();
+
+    if let Ok(blocks_tbl) = tbl.get::<Table>("blocks") {
+        for entry in blocks_tbl.sequence_values::<Table>() {
+            if let Ok(b) = entry {
+                let kind: String = b.get("type").unwrap_or_else(|_| "paragraph".to_string());
+                match kind.as_str() {
+                    "heading" => {
+                        let text: String = b.get("text").unwrap_or_default();
+                        blocks.push(BwwBlock::Heading(text));
+                    }
+                    "subheading" => {
+                        let text: String = b.get("text").unwrap_or_default();
+                        blocks.push(BwwBlock::Subheading(text));
+                    }
+                    "banner" => {
+                        let text: String = b.get("text").unwrap_or_default();
+                        blocks.push(BwwBlock::AsciiBanner(text));
+                    }
+                    "link" => {
+                        let label: String = b.get("label").unwrap_or_else(|_| "Link".to_string());
+                        let target: String = b.get("url").unwrap_or_else(|_| "bww://portal.bww".to_string());
+                        blocks.push(BwwBlock::Link { label, url: target });
+                    }
+                    "download" => {
+                        let item = parse_lua_bbs_file(&b)?;
+                        blocks.push(BwwBlock::DownloadButton { item });
+                    }
+                    "divider" => {
+                        blocks.push(BwwBlock::Divider);
+                    }
+                    _ => {
+                        let text: String = b.get("text").unwrap_or_default();
+                        blocks.push(BwwBlock::Paragraph(text));
+                    }
+                }
+            }
+        }
+    } else if let Ok(body) = tbl.get::<String>("body") {
+        blocks.push(BwwBlock::Paragraph(body));
+    }
+
+    Ok(BwwPage { url, title, blocks })
+}
+
+fn parse_lua_bbs_file(tbl: &Table) -> mlua::Result<DownloadableItem> {
+    let filename: String = tbl
+        .get("filename")
+        .unwrap_or_else(|_| "arquivo_bbs.txt".to_string());
+    let id: String = tbl.get("id").unwrap_or_else(|_| filename.clone());
+    let category_str: String = tbl
+        .get("category")
+        .unwrap_or_else(|_| "Documentos Confidenciais".to_string());
+    let size_kb: u32 = tbl.get("size_kb").unwrap_or(16);
+    let description: String = tbl
+        .get("description")
+        .unwrap_or_else(|_| "Arquivo liberado via script Lua.".to_string());
+    let target_vfs_path: String = tbl
+        .get("target_vfs_path")
+        .unwrap_or_else(|_| format!("{DOWNLOADS_VFS_DIR}/{filename}"));
+    let payload_content: String = tbl
+        .get("payload_content")
+        .or_else(|_| tbl.get("content"))
+        .unwrap_or_default();
+    let unlocks_app: Option<String> = tbl.get("unlocks_app").ok();
+
+    Ok(DownloadableItem {
+        id,
+        category: BbsCategory::from_name(&category_str),
+        filename,
+        size_kb,
+        description,
+        target_vfs_path,
+        payload_content,
+        unlocks_app,
+    })
+}
+
+fn parse_lua_email(tbl: &Table) -> mlua::Result<EmailMessage> {
+    let id: String = tbl.get("id").unwrap_or_default();
+    let sender_name: String = tbl
+        .get("sender_name")
+        .or_else(|_| tbl.get("sender"))
+        .unwrap_or_else(|_| "Desconhecido".to_string());
+    let sender_address: String = tbl
+        .get("sender_address")
+        .or_else(|_| tbl.get("from"))
+        .unwrap_or_else(|_| "anonimo@bigodecorp.intranet".to_string());
+    let subject: String = tbl
+        .get("subject")
+        .unwrap_or_else(|_| "(Sem assunto)".to_string());
+    let timestamp: String = tbl
+        .get("timestamp")
+        .unwrap_or_else(|_| "14/10/1997 10:15".to_string());
+    let body: String = tbl.get("body").unwrap_or_default();
+    let starred: bool = tbl.get("starred").unwrap_or(false);
+    let folder_str: String = tbl
+        .get("folder")
+        .unwrap_or_else(|_| "Inbox".to_string());
+
+    let mut attachments = Vec::new();
+    if let Ok(att_tbl) = tbl.get::<Table>("attachments") {
+        for pair in att_tbl.sequence_values::<Table>() {
+            if let Ok(a) = pair {
+                let filename: String = a
+                    .get("filename")
+                    .unwrap_or_else(|_| "anexo.txt".to_string());
+                let vfs_path: String = a
+                    .get("vfs_path")
+                    .unwrap_or_else(|_| format!("{DOWNLOADS_VFS_DIR}/{filename}"));
+                let content: String = a.get("content").unwrap_or_default();
+                let mime_hint: String = a
+                    .get("mime_hint")
+                    .unwrap_or_else(|_| "text/plain".to_string());
+                attachments.push(EmailAttachment {
+                    filename,
+                    vfs_path,
+                    content,
+                    mime_hint,
+                });
+            }
+        }
+    }
+
+    let mut reply_options = Vec::new();
+    if let Ok(rep_tbl) = tbl.get::<Table>("reply_options") {
+        for pair in rep_tbl.sequence_values::<Table>() {
+            if let Ok(r) = pair {
+                let choice_id: String = r
+                    .get("choice_id")
+                    .or_else(|_| r.get("id"))
+                    .unwrap_or_else(|_| "reply_opt".to_string());
+                let tone: String = r
+                    .get("tone")
+                    .unwrap_or_else(|_| "Educado".to_string());
+                let label: String = r
+                    .get("label")
+                    .unwrap_or_else(|_| "Responder".to_string());
+                let reply_body: String = r
+                    .get("reply_body")
+                    .or_else(|_| r.get("body"))
+                    .unwrap_or_default();
+                reply_options.push(ReplyChoice {
+                    choice_id,
+                    tone,
+                    label,
+                    reply_body,
+                });
+            }
+        }
+    }
+
+    Ok(EmailMessage {
+        id,
+        sender_name,
+        sender_address,
+        subject,
+        timestamp,
+        body,
+        read: false,
+        starred,
+        folder: MailFolder::from_name(&folder_str),
+        attachments,
+        reply_options,
+    })
 }
 
 fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
@@ -362,6 +614,66 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         } => {
             tbl.set("theme_name", theme_name.as_str())?;
             tbl.set("is_ugly", *is_ugly)?;
+        }
+        KernelEvent::EmailReceived {
+            id,
+            sender,
+            subject,
+        } => {
+            tbl.set("id", id.as_str())?;
+            tbl.set("sender", sender.as_str())?;
+            tbl.set("subject", subject.as_str())?;
+        }
+        KernelEvent::EmailRead {
+            id,
+            subject,
+            folder,
+        } => {
+            tbl.set("id", id.as_str())?;
+            tbl.set("subject", subject.as_str())?;
+            tbl.set("folder", folder.as_str())?;
+        }
+        KernelEvent::EmailReplied {
+            id,
+            choice_id,
+            tone,
+        } => {
+            tbl.set("id", id.as_str())?;
+            tbl.set("choice_id", choice_id.as_str())?;
+            tbl.set("tone", tone.as_str())?;
+        }
+        KernelEvent::CustomEmailSent { to, subject, body } => {
+            tbl.set("to", to.as_str())?;
+            tbl.set("subject", subject.as_str())?;
+            tbl.set("body", body.as_str())?;
+        }
+        KernelEvent::AttachmentExtracted { filename, vfs_path } => {
+            tbl.set("filename", filename.as_str())?;
+            tbl.set("vfs_path", vfs_path.as_str())?;
+        }
+        KernelEvent::BbsConnected => {}
+        KernelEvent::FileDownloaded {
+            source,
+            filename,
+            vfs_path,
+        } => {
+            tbl.set("source", source.as_str())?;
+            tbl.set("filename", filename.as_str())?;
+            tbl.set("vfs_path", vfs_path.as_str())?;
+        }
+        KernelEvent::AppInstalled { app_id } => {
+            tbl.set("app_id", app_id.as_str())?;
+        }
+        KernelEvent::WebPageVisited { url, is_bww } => {
+            tbl.set("url", url.as_str())?;
+            tbl.set("is_bww", *is_bww)?;
+        }
+        KernelEvent::BwwFormSubmitted { url, input } => {
+            tbl.set("url", url.as_str())?;
+            tbl.set("input", input.as_str())?;
+        }
+        KernelEvent::ExternalDownloadBlocked { url } => {
+            tbl.set("url", url.as_str())?;
         }
     }
 
@@ -446,5 +758,17 @@ mod tests {
         assert!(actions
             .iter()
             .any(|a| matches!(a, ScriptAction::ShowAlert { .. })));
+
+        // Testa o mini-arco narrativo do BigMail: responder ao op_zero_01 agenda novo e-mail com anexo
+        let mail_actions = engine.on_events(&[KernelEvent::EmailReplied {
+            id: "op_zero_01".to_string(),
+            choice_id: "op_zero_sarcastico".to_string(),
+            tone: "Sarcastico".to_string(),
+        }]);
+        assert!(mail_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::ScheduleEmail { delay_secs, message }
+                if *delay_secs > 0.0 && !message.attachments.is_empty()
+        )));
     }
 }
