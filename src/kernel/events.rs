@@ -18,6 +18,7 @@ pub enum SystemCommand {
     ToggleMinimizeWindow(WindowId),
     ArrangeWindows,
     RequestShutdown,
+    RequestFactoryReset,
     ApplyAppearance(SystemAppearance),
     Log(String),
 }
@@ -175,6 +176,7 @@ pub enum KernelEvent {
         pid: u32,
         process_name: String,
     },
+    FactoryResetRequested,
 }
 
 /// Barramento de eventos centralizado (por frame) do `BigKernel`.

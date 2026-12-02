@@ -625,8 +625,8 @@ impl StartMenuState {
                     });
             }
             ActiveSubmenu::Settings => {
-                let sub_w = 196.0;
-                let sub_h = 8.0 + row_h;
+                let sub_w = 228.0;
+                let sub_h = 8.0 + row_h * 2.0;
                 let sub_pos = Pos2::new(
                     menu_rect.right() - 2.0,
                     settings_row_y.min(desktop_rect.bottom() - sub_h),
@@ -641,12 +641,25 @@ impl StartMenuState {
                         ui.allocate_rect(sub_rect, Sense::hover());
                         draw_bevel_rect(ui.painter(), sub_rect, surface, true, true);
 
+                        let mut sy = sub_rect.top() + 4.0;
                         let r1 = Rect::from_min_size(
-                            Pos2::new(sub_rect.left() + 4.0, sub_rect.top() + 4.0),
+                            Pos2::new(sub_rect.left() + 4.0, sy),
                             Vec2::new(sub_w - 8.0, row_h),
                         );
                         if draw_menu_row(ui, r1, "[*]", "Aparencia", false, false).clicked() {
                             kernel.dispatch(SystemCommand::OpenApp(AppKind::Settings));
+                            self.close();
+                        }
+                        sy += row_h;
+
+                        let r2 = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, sy),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        if draw_menu_row(ui, r2, "[!]", "Resetar de Fabrica...", false, false)
+                            .clicked()
+                        {
+                            kernel.dispatch(SystemCommand::RequestFactoryReset);
                             self.close();
                         }
                     });
@@ -1020,5 +1033,132 @@ impl ShutdownScreenState {
         if self.elapsed_secs >= 1.6 {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+    }
+}
+
+/// Resultado da interação com o modal retrô de Restauração de Fábrica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FactoryResetModalAction {
+    None,
+    ConfirmReset,
+}
+
+/// Modal retrô de confirmação para "Resetar Configurações de Fábrica".
+#[derive(Default)]
+pub struct FactoryResetModalState {
+    pub open: bool,
+}
+
+impl FactoryResetModalState {
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+
+    pub fn show(&mut self, ctx: &Context, screen_rect: Rect) -> FactoryResetModalAction {
+        if !self.open {
+            return FactoryResetModalAction::None;
+        }
+
+        let mut action = FactoryResetModalAction::None;
+        let app = active_appearance(ctx);
+        let surface = SystemAppearance::color(app.surface);
+        let text_dark = SystemAppearance::color(app.text_dark);
+        let text_light = SystemAppearance::color(app.text_light);
+
+        // Escurece o fundo com scrim retrô
+        Area::new(Id::new("bigos_factory_reset_backdrop"))
+            .order(Order::Tooltip)
+            .fixed_pos(screen_rect.min)
+            .show(ctx, |ui| {
+                ui.allocate_rect(screen_rect, Sense::click());
+                ui.painter().rect_filled(
+                    screen_rect,
+                    CornerRadius::ZERO,
+                    Color32::from_rgba_unmultiplied(8, 12, 18, 155),
+                );
+            });
+
+        let modal_w = 430.0;
+        let modal_h = 250.0;
+        let modal_pos = Pos2::new(
+            (screen_rect.center().x - modal_w * 0.5).max(12.0),
+            (screen_rect.center().y - modal_h * 0.5).max(12.0),
+        );
+        let modal_rect = Rect::from_min_size(modal_pos, Vec2::new(modal_w, modal_h));
+
+        Area::new(Id::new("bigos_factory_reset_modal"))
+            .order(Order::Tooltip)
+            .fixed_pos(modal_pos)
+            .show(ctx, |ui| {
+                ui.allocate_rect(modal_rect, Sense::hover());
+                draw_bevel_rect(ui.painter(), modal_rect, surface, true, true);
+
+                // Barra de título em vermelho de alerta retrô
+                let title_rect = Rect::from_min_size(
+                    Pos2::new(modal_rect.left() + 3.0, modal_rect.top() + 3.0),
+                    Vec2::new(modal_w - 6.0, 24.0),
+                );
+                draw_bevel_rect(
+                    ui.painter(),
+                    title_rect,
+                    Color32::from_rgb(164, 34, 34),
+                    true,
+                    false,
+                );
+                ui.painter().text(
+                    Pos2::new(title_rect.left() + 8.0, title_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    "BigOS — Resetar Configuracoes de Fabrica",
+                    FontId::new(12.0, FontFamily::Monospace),
+                    text_light,
+                );
+
+                let content_rect = Rect::from_min_max(
+                    Pos2::new(modal_rect.left() + 14.0, title_rect.bottom() + 12.0),
+                    Pos2::new(modal_rect.right() - 14.0, modal_rect.bottom() - 12.0),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(content_rect), |ui| {
+                    ui.label(
+                        egui::RichText::new("ATENCAO: Esta acao ira restaurar o computador ao estado original!")
+                            .monospace()
+                            .strong()
+                            .size(11.5)
+                            .color(Color32::from_rgb(164, 24, 24)),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Os seguintes dados da sessao serao apagados/reiniciados:\n\
+                             - Tema, papel de parede e personalizacoes (/sys/appearance.json)\n\
+                             - Arquivos criados/baixados no VFS e e-mails do BigMail\n\
+                             - Apps instalados via BBBS/bww (BigoBrowser, Jogos)\n\
+                             - Recordes de jogos, vacinas/quarentena do BigDefender 97\n\
+                             - Estado dos mods Lua e processos narrativos",
+                        )
+                        .monospace()
+                        .size(10.5)
+                        .color(text_dark),
+                    );
+
+                    ui.add_space(16.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if retro_button(ui, "Cancelar", Vec2::new(92.0, 26.0), false).clicked() {
+                            self.open = false;
+                        }
+                        if retro_button(ui, "Resetar de Fabrica", Vec2::new(164.0, 26.0), false)
+                            .clicked()
+                        {
+                            self.open = false;
+                            action = FactoryResetModalAction::ConfirmReset;
+                        }
+                    });
+                });
+            });
+
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.open = false;
+        }
+
+        action
     }
 }

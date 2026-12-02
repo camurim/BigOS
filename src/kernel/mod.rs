@@ -824,6 +824,12 @@ impl BigKernel {
                         .push("[SYS]  Solicitacao de desligamento recebida.".to_string());
                     self.events.emit(KernelEvent::ShutdownRequested);
                 }
+                SystemCommand::RequestFactoryReset => {
+                    self.system_log.push(
+                        "[SYS]  Solicitacao de restauracao de fabrica recebida.".to_string(),
+                    );
+                    self.events.emit(KernelEvent::FactoryResetRequested);
+                }
                 SystemCommand::ApplyAppearance(new_appearance) => {
                     let theme_name = new_appearance.theme_name.clone();
                     let is_ugly = new_appearance.is_ugly();

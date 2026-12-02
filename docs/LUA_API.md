@@ -549,7 +549,7 @@ end)
 
 ### 5.2. BigMail + BigDefender 97 + BigMonitor 97 (Incidente de Segurança)
 
-Exemplo de arco completo (inspirado em `mods/evento_boas_vindas.lua`) conectando extração de anexo no **BigMail**, infecção dinâmica + glitch no **BigDefender 97** e sobrecarga de CPU no **BigMonitor 97**:
+Exemplo de arco completo (inspirado em `mods/eventos.lua`) conectando extração de anexo no **BigMail**, infecção dinâmica + glitch no **BigDefender 97** e sobrecarga de CPU no **BigMonitor 97**:
 
 ```lua
 local incidente_ativo = false

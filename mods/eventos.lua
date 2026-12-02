@@ -10,7 +10,7 @@ local anomalia_av_curada = false
 local sobrecarga_bww_disparada = false
 local sobrecarga_bww_resolvida = false
 
-bigos.log("[MOD] evento_boas_vindas.lua ativo — monitorando BigMail e Terminal...")
+bigos.log("[MOD] eventos.lua ativo — monitorando BigMail, Terminal, BigDefender 97 e BigMonitor 97...")
 
 local function agendar_segunda_mensagem_op_zero(motivo)
     if resposta_op_zero_agendada then

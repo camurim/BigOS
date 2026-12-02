@@ -125,6 +125,10 @@ impl SettingsState {
             }
 
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if retro_button(ui, "Resetar Fabrica...", Vec2::new(138.0, 24.0), false).clicked()
+                {
+                    kernel.dispatch(SystemCommand::RequestFactoryReset);
+                }
                 let status = if self.dirty {
                     format!("Preview: {} (nao aplicado)", self.draft.theme_name)
                 } else {

@@ -568,6 +568,7 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::SystemLoadNormalized => "SystemLoadNormalized",
         KernelEvent::ProcessKilled { .. } => "ProcessKilled",
         KernelEvent::ProcessKillBlocked { .. } => "ProcessKillBlocked",
+        KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
 }
 
@@ -959,7 +960,9 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         KernelEvent::VirusDefsUpdated { new_version } => {
             tbl.set("new_version", new_version.as_str())?;
         }
-        KernelEvent::AntivirusScanFinished | KernelEvent::SystemLoadNormalized => {}
+        KernelEvent::AntivirusScanFinished
+        | KernelEvent::SystemLoadNormalized
+        | KernelEvent::FactoryResetRequested => {}
         KernelEvent::SystemOverloaded {
             cpu_percent,
             ram_percent,
@@ -1044,7 +1047,7 @@ mod tests {
         assert!(engine
             .loaded_mods()
             .iter()
-            .any(|m| m == "evento_boas_vindas.lua"));
+            .any(|m| m == "eventos.lua"));
         assert!(!startup.is_empty());
 
         let actions = engine.on_events(&[KernelEvent::CommandExecuted {

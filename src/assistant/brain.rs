@@ -622,6 +622,14 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::FactoryResetRequested => {
+                    self.adjust_patience(-8);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Espera ai!! Resetar de fabrica?! Voce vai apagar toda a minha memoria e meu bigode junto?! Pensa bem antes de confirmar isso!",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }

@@ -17,7 +17,8 @@ use crate::ui::alert::{show_retro_alerts, RetroAlert};
 use crate::ui::boot_screen::{BootOutcome, BootScreenState};
 use crate::ui::desktop::DesktopState;
 use crate::ui::start_menu::{
-    ShutdownModalAction, ShutdownModalState, ShutdownScreenState, StartMenuOutcome, StartMenuState,
+    FactoryResetModalAction, FactoryResetModalState, ShutdownModalAction, ShutdownModalState,
+    ShutdownScreenState, StartMenuOutcome, StartMenuState,
 };
 use crate::ui::theme::{apply_appearance, apply_retro_theme};
 use crate::ui::toolchest::{show_taskbar, ToolchestState};
@@ -44,6 +45,7 @@ pub struct BigOsApp {
     toolchest: ToolchestState,
     start_menu: StartMenuState,
     shutdown_modal: ShutdownModalState,
+    factory_reset_modal: FactoryResetModalState,
     shutdown_screen: ShutdownScreenState,
     apps: AppRegistry,
     assistant: BigAssistant,
@@ -131,6 +133,7 @@ impl BigOsApp {
             toolchest: ToolchestState::default(),
             start_menu: StartMenuState::default(),
             shutdown_modal: ShutdownModalState::default(),
+            factory_reset_modal: FactoryResetModalState::default(),
             shutdown_screen: ShutdownScreenState::default(),
             apps: AppRegistry::default(),
             assistant,
@@ -174,6 +177,17 @@ impl BigOsApp {
             saved_apps,
             saved_games,
             saved_av,
+        );
+        apply_appearance(ctx, &self.kernel.appearance);
+    }
+
+    fn factory_reset_session(&mut self, ctx: &Context) {
+        // Restaura completamente o computador ao estado original de fábrica,
+        // descartando todas as personalizações, apps instalados, saves, VFS e AV.
+        *self = Self::build_fresh_session(false, None, None, None, None);
+        self.kernel.system_log.push(
+            "[BOOT] Restauracao de fabrica concluida: sistema restaurado ao estado original."
+                .to_string(),
         );
         apply_appearance(ctx, &self.kernel.appearance);
     }
@@ -420,6 +434,14 @@ impl eframe::App for BigOsApp {
             ShutdownModalAction::None => {}
         }
 
+        // 8b. Modal retrô de confirmação de Restauração de Fábrica
+        if self.factory_reset_modal.show(ctx, ctx.screen_rect())
+            == FactoryResetModalAction::ConfirmReset
+        {
+            self.factory_reset_session(ctx);
+            return;
+        }
+
         // 9. Processa comandos, promove eventos do frame e notifica ouvintes (Big + Mods Lua)
         let closed = self.kernel.tick();
         if !closed.is_empty() {
@@ -433,6 +455,12 @@ impl eframe::App for BigOsApp {
                 .any(|ev| matches!(ev, KernelEvent::AppearanceChanged { .. }))
             {
                 apply_appearance(ctx, &self.kernel.appearance);
+            }
+            if frame_events
+                .iter()
+                .any(|ev| matches!(ev, KernelEvent::FactoryResetRequested))
+            {
+                self.factory_reset_modal.open();
             }
 
             self.assistant.on_events(&frame_events);
