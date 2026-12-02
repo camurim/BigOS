@@ -267,6 +267,7 @@ impl TerminalState {
                 self.lines.push("  neofetch              - Especificacoes da estacao BigOS".to_string());
                 self.lines.push("  elogiar-big           - Envia um elogio oficial ao Big".to_string());
                 self.lines.push("  bigobrowser           - Abre o BigoBrowser 1.0 (se instalado)".to_string());
+                self.lines.push("  play <arq.bgame>      - Executa minigame Lua no BigArcade".to_string());
                 self.lines.push("  ps / logs / events    - Processos, logs e EventBus".to_string());
                 self.lines.push("  vfs-json              - Serializa o VFS em JSON".to_string());
                 self.lines.push("  clear                 - Limpa a tela do console".to_string());
@@ -553,6 +554,32 @@ impl TerminalState {
                         "bigobrowser: aplicativo nao instalado! Baixe-o pela BBBS em [F] -> Internet & Rede."
                             .to_string(),
                     );
+                }
+            }
+            "play" => {
+                if let Some(file) = rest.first() {
+                    let path = VirtualFileSystem::normalize_path(&self.cwd, file);
+                    match kernel.vfs.stat(&path) {
+                        Ok(st) if !st.is_dir => {
+                            kernel.dispatch(crate::kernel::events::SystemCommand::RunBgame(
+                                path.clone(),
+                            ));
+                            self.lines
+                                .push(format!("Iniciando BigArcade Runtime para '{path}'..."));
+                        }
+                        Ok(_) => {
+                            success = false;
+                            self.lines
+                                .push(format!("play: '{path}' e um diretorio, nao um .bgame."));
+                        }
+                        Err(err) => {
+                            success = false;
+                            self.lines.push(format!("play: {err}"));
+                        }
+                    }
+                } else {
+                    success = false;
+                    self.lines.push("Uso: play <arquivo.bgame>".to_string());
                 }
             }
             "clear" => {

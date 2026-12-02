@@ -54,6 +54,7 @@ struct BrowserDownload {
     item: DownloadableItem,
     progress: f32,
     completed: bool,
+    installed_now: bool,
 }
 
 /// BigoBrowser 1.0 — Navegador híbrido (Bigode Wide Web + HTTP real não-bloqueante).
@@ -611,10 +612,16 @@ impl BigoBrowserState {
         }
 
         if let Some(item) = download_clicked {
+            let already = item
+                .unlocks_app
+                .as_deref()
+                .map(|id| kernel.installed_apps.is_installed(id))
+                .unwrap_or(false);
             self.download_modal = Some(BrowserDownload {
                 item,
                 progress: 0.0,
                 completed: false,
+                installed_now: already,
             });
         }
 
@@ -655,6 +662,9 @@ impl BigoBrowserState {
 
         let mut close = false;
         let mut open_path: Option<String> = None;
+        let mut play_bgame_path: Option<String> = None;
+        let mut install_app_id: Option<String> = None;
+        let mut open_app_after: Option<crate::kernel::process::AppKind> = None;
 
         Area::new(Id::new("bigobrowser_dl_modal"))
             .order(Order::Tooltip)
@@ -717,12 +727,12 @@ impl BigoBrowserState {
                 );
                 if dl.completed {
                     body.add_space(6.0);
-                    body.label(
-                        RichText::new("Download concluido com sucesso!")
-                            .small()
-                            .strong()
-                            .color(text_dark),
-                    );
+                    let msg = if dl.installed_now {
+                        "Aplicativo instalado! Disponivel em Programas -> Jogos e no Desktop."
+                    } else {
+                        "Download concluido com sucesso!"
+                    };
+                    body.label(RichText::new(msg).small().strong().color(text_dark));
                 }
 
                 let btn_area = Rect::from_min_max(
@@ -737,15 +747,59 @@ impl BigoBrowserState {
                 if retro_button(&mut btn_ui, "Fechar", Vec2::new(74.0, 24.0), false).clicked() {
                     close = true;
                 }
-                if dl.completed
-                    && retro_button(&mut btn_ui, "Abrir Arquivo", Vec2::new(112.0, 24.0), false)
+                if dl.completed {
+                    if let Some(ref app_id) = dl.item.unlocks_app {
+                        if !dl.installed_now {
+                            if retro_button(
+                                &mut btn_ui,
+                                "Executar Instalador Agora",
+                                Vec2::new(196.0, 24.0),
+                                true,
+                            )
+                            .clicked()
+                            {
+                                install_app_id = Some(app_id.clone());
+                            }
+                        } else if app_id == "big_snake"
+                            && retro_button(
+                                &mut btn_ui,
+                                "Abrir BigSnake 97",
+                                Vec2::new(146.0, 24.0),
+                                false,
+                            )
+                            .clicked()
+                        {
+                            open_app_after = Some(crate::kernel::process::AppKind::Snake);
+                            close = true;
+                        }
+                    } else if dl.item.filename.ends_with(".bgame") {
+                        if retro_button(&mut btn_ui, "Jogar Agora", Vec2::new(112.0, 24.0), true)
+                            .clicked()
+                        {
+                            play_bgame_path = Some(dl.item.target_vfs_path.clone());
+                            close = true;
+                        }
+                    } else if retro_button(&mut btn_ui, "Abrir Arquivo", Vec2::new(112.0, 24.0), false)
                         .clicked()
-                {
-                    open_path = Some(dl.item.target_vfs_path.clone());
-                    close = true;
+                    {
+                        open_path = Some(dl.item.target_vfs_path.clone());
+                        close = true;
+                    }
                 }
             });
 
+        if let Some(app_id) = install_app_id {
+            kernel.install_app(&app_id);
+            if let Some(dl) = self.download_modal.as_mut() {
+                dl.installed_now = true;
+            }
+        }
+        if let Some(kind) = open_app_after {
+            kernel.dispatch(SystemCommand::OpenApp(kind));
+        }
+        if let Some(bgame) = play_bgame_path {
+            kernel.dispatch(SystemCommand::RunBgame(bgame));
+        }
         if let Some(p) = open_path {
             kernel.dispatch(SystemCommand::OpenFile(p));
         }

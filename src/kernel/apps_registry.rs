@@ -1,16 +1,18 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::mail::DOWNLOADS_VFS_DIR;
 
 pub const INSTALLED_APPS_VFS_PATH: &str = "/sys/installed_apps.json";
+pub const GAMES_SAVE_VFS_PATH: &str = "/sys/games_save.json";
 
 /// Categorias da Área de Arquivos (Filebase) da BBBS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BbsCategory {
     Utilities,
     InternetAndNetwork,
+    GamesAndLeisure,
     ConfidentialDocs,
 }
 
@@ -18,6 +20,7 @@ impl BbsCategory {
     pub const ALL: &'static [BbsCategory] = &[
         BbsCategory::Utilities,
         BbsCategory::InternetAndNetwork,
+        BbsCategory::GamesAndLeisure,
         BbsCategory::ConfidentialDocs,
     ];
 
@@ -25,6 +28,7 @@ impl BbsCategory {
         match self {
             BbsCategory::Utilities => "Utilitarios",
             BbsCategory::InternetAndNetwork => "Internet & Rede",
+            BbsCategory::GamesAndLeisure => "Jogos & Lazer",
             BbsCategory::ConfidentialDocs => "Documentos Confidenciais",
         }
     }
@@ -33,11 +37,77 @@ impl BbsCategory {
         let lower = name.trim().to_lowercase();
         if lower.contains("internet") || lower.contains("rede") || lower.contains("net") {
             BbsCategory::InternetAndNetwork
+        } else if lower.contains("jogo") || lower.contains("game") || lower.contains("lazer") {
+            BbsCategory::GamesAndLeisure
         } else if lower.contains("confid") || lower.contains("secret") || lower.contains("doc") {
             BbsCategory::ConfidentialDocs
         } else {
             BbsCategory::Utilities
         }
+    }
+}
+
+/// Progresso persistido de um jogo nativo no BigOS.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GameProgress {
+    pub high_score: u32,
+    pub best_level: u32,
+    pub games_played: u32,
+    pub wins: u32,
+    pub milestones: BTreeSet<String>,
+}
+
+/// Base de recordes e conquistas dos jogos persistida em `/sys/games_save.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GamesSaveData {
+    pub games: BTreeMap<String, GameProgress>,
+}
+
+impl GamesSaveData {
+    pub fn high_score(&self, game_id: &str) -> u32 {
+        self.games.get(game_id).map(|g| g.high_score).unwrap_or(0)
+    }
+
+    pub fn is_milestone_done(&self, game_id: &str, milestone_id: &str) -> bool {
+        self.games
+            .get(game_id)
+            .map(|g| g.milestones.contains(milestone_id))
+            .unwrap_or(false)
+    }
+
+    pub fn record_score(&mut self, game_id: &str, score: u32, level: u32) {
+        let entry = self.games.entry(game_id.to_string()).or_default();
+        if score > entry.high_score {
+            entry.high_score = score;
+        }
+        if level > entry.best_level {
+            entry.best_level = level;
+        }
+    }
+
+    /// Registra um marco narrativo; retorna `true` se for inédito.
+    pub fn record_milestone(&mut self, game_id: &str, milestone_id: &str) -> bool {
+        let entry = self.games.entry(game_id.to_string()).or_default();
+        entry.milestones.insert(milestone_id.to_string())
+    }
+
+    pub fn record_game_over(&mut self, game_id: &str, final_score: u32, won: bool) {
+        let entry = self.games.entry(game_id.to_string()).or_default();
+        entry.games_played += 1;
+        if won {
+            entry.wins += 1;
+        }
+        if final_score > entry.high_score {
+            entry.high_score = final_score;
+        }
+    }
+
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        serde_json::from_str(json).map_err(|e| e.to_string())
     }
 }
 
@@ -160,6 +230,21 @@ impl BbsRepository {
                                       Bigode Bulletin Board System — 14400 bps!\n"
                         .to_string(),
                     unlocks_app: None,
+                },
+                DownloadableItem {
+                    id: "big_mines_installer".to_string(),
+                    category: BbsCategory::GamesAndLeisure,
+                    filename: "big_mines.exe".to_string(),
+                    size_kb: 180,
+                    description: "Campo Minado do Bigode — Classico 9x9 com segredos ocultos."
+                        .to_string(),
+                    target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/big_mines.exe"),
+                    payload_content: "#!/bigos/installer\n\
+                                      APP_ID=big_mines\n\
+                                      VERSION=1.0\n\
+                                      TITLE=Campo Minado do Bigode\n"
+                        .to_string(),
+                    unlocks_app: Some("big_mines".to_string()),
                 },
                 DownloadableItem {
                     id: "dossie_secreto".to_string(),

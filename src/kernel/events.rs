@@ -12,6 +12,7 @@ pub enum SystemCommand {
     OpenApp(AppKind),
     OpenFile(String),
     OpenFileManagerAt(String),
+    RunBgame(String),
     CloseWindow(WindowId),
     FocusWindow(WindowId),
     ToggleMinimizeWindow(WindowId),
@@ -116,6 +117,27 @@ pub enum KernelEvent {
     },
     ExternalDownloadBlocked {
         url: String,
+    },
+    GameStarted {
+        game_id: String,
+    },
+    GameScoreUpdated {
+        game_id: String,
+        score: u32,
+        level: u32,
+    },
+    GameMilestoneReached {
+        game_id: String,
+        milestone_id: String,
+        value: u32,
+    },
+    GameOver {
+        game_id: String,
+        final_score: u32,
+        won: bool,
+    },
+    BigCommentRequested {
+        text: String,
     },
 }
 

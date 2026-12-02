@@ -529,7 +529,8 @@ impl BbsClientState {
 
         let mut close = false;
         let mut install_app_id: Option<String> = None;
-        let mut open_browser_after = false;
+        let mut open_app_after: Option<AppKind> = None;
+        let mut play_bgame_path: Option<String> = None;
 
         Area::new(Id::new("bbbs_zmodem_modal"))
             .order(Order::Tooltip)
@@ -613,7 +614,7 @@ impl BbsClientState {
                 if tx.completed {
                     body.add_space(6.0);
                     let done_msg = if tx.installed_now {
-                        "BigoBrowser 1.0 instalado! Icone adicionado ao Desktop e Menu Iniciar."
+                        "Aplicativo instalado! Atalho adicionado ao Desktop e Menu Iniciar."
                     } else {
                         "Arquivo salvo com sucesso em /home/usuario/downloads/."
                     };
@@ -662,9 +663,26 @@ impl BbsClientState {
                             )
                             .clicked()
                         {
-                            open_browser_after = true;
+                            open_app_after = Some(AppKind::BigoBrowser);
+                            close = true;
+                        } else if app_id == "big_mines"
+                            && retro_button(
+                                &mut btn_ui,
+                                "Abrir Campo Minado",
+                                Vec2::new(158.0, 24.0),
+                                false,
+                            )
+                            .clicked()
+                        {
+                            open_app_after = Some(AppKind::Minesweeper);
                             close = true;
                         }
+                    } else if tx.item.filename.ends_with(".bgame")
+                        && retro_button(&mut btn_ui, "Jogar Agora", Vec2::new(112.0, 24.0), true)
+                            .clicked()
+                    {
+                        play_bgame_path = Some(tx.item.target_vfs_path.clone());
+                        close = true;
                     }
                 }
             });
@@ -675,8 +693,11 @@ impl BbsClientState {
                 tx.installed_now = true;
             }
         }
-        if open_browser_after {
-            kernel.dispatch(SystemCommand::OpenApp(AppKind::BigoBrowser));
+        if let Some(kind) = open_app_after {
+            kernel.dispatch(SystemCommand::OpenApp(kind));
+        }
+        if let Some(bgame) = play_bgame_path {
+            kernel.dispatch(SystemCommand::RunBgame(bgame));
         }
         if close {
             self.transfer = None;

@@ -5,7 +5,9 @@ use egui::{CentralPanel, Context, Frame};
 use crate::apps::AppRegistry;
 use crate::assistant::brain::BigMood;
 use crate::assistant::BigAssistant;
-use crate::kernel::apps_registry::{InstalledAppsRegistry, INSTALLED_APPS_VFS_PATH};
+use crate::kernel::apps_registry::{
+    GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH, INSTALLED_APPS_VFS_PATH,
+};
 use crate::kernel::config::{SystemAppearance, APPEARANCE_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
@@ -48,7 +50,7 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None);
+        let app = Self::build_fresh_session(false, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
@@ -57,6 +59,7 @@ impl BigOsApp {
         is_restart: bool,
         persisted_appearance: Option<SystemAppearance>,
         persisted_apps: Option<InstalledAppsRegistry>,
+        persisted_games: Option<GamesSaveData>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -72,6 +75,12 @@ impl BigOsApp {
                     .write_system_file(INSTALLED_APPS_VFS_PATH, &json);
             }
             kernel.installed_apps = saved_apps;
+        }
+        if let Some(saved_games) = persisted_games {
+            if let Ok(json) = saved_games.to_json() {
+                let _ = kernel.vfs.write_system_file(GAMES_SAVE_VFS_PATH, &json);
+            }
+            kernel.games_save = saved_games;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -136,8 +145,15 @@ impl BigOsApp {
             .ok()
             .and_then(|json| InstalledAppsRegistry::from_json(&json).ok())
             .or_else(|| Some(self.kernel.installed_apps.clone()));
+        let saved_games = self
+            .kernel
+            .vfs
+            .read_file(GAMES_SAVE_VFS_PATH)
+            .ok()
+            .and_then(|json| GamesSaveData::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.games_save.clone()));
 
-        *self = Self::build_fresh_session(true, saved_appearance, saved_apps);
+        *self = Self::build_fresh_session(true, saved_appearance, saved_apps, saved_games);
         apply_appearance(ctx, &self.kernel.appearance);
     }
 }
@@ -277,6 +293,7 @@ impl eframe::App for BigOsApp {
                         ui,
                         win_id,
                         &app_kind,
+                        is_focused,
                         &mut self.kernel,
                         &mut self.assistant,
                     );
@@ -361,6 +378,7 @@ impl eframe::App for BigOsApp {
             self.assistant.on_events(&frame_events);
 
             if let Some(engine) = self.scripts.as_mut() {
+                engine.sync_games_save(&self.kernel.games_save);
                 let actions = engine.on_events(&frame_events);
                 apply_script_actions(
                     actions,

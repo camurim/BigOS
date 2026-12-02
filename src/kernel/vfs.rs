@@ -321,6 +321,15 @@ impl VirtualFileSystem {
         );
 
         let _ = vfs.insert_file_raw(
+            "/sys/games_save.json",
+            &crate::kernel::apps_registry::GamesSaveData::default()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
+        let _ = vfs.insert_file_raw(
             "/docs/wallpapers/leia-me.txt",
             "Coloque caminhos de imagens PNG/JPG no Painel de Controle -> Aparencia\n\
              para usar um papel de parede customizado no BigOS.\n",

@@ -11,6 +11,9 @@ pub enum AppKind {
     MailClient,
     BbsClient,
     BigoBrowser,
+    Minesweeper,
+    Snake,
+    BigArcade { script_path: String },
     Settings,
     Assistant,
     About,
@@ -35,6 +38,12 @@ impl AppKind {
             AppKind::MailClient => "BigMail - Correio Eletronico".to_string(),
             AppKind::BbsClient => "BBBS Terminal - 14400 bps".to_string(),
             AppKind::BigoBrowser => "BigoBrowser 1.0 - Bigode Wide Web".to_string(),
+            AppKind::Minesweeper => "Campo Minado do Bigode".to_string(),
+            AppKind::Snake => "BigSnake 97".to_string(),
+            AppKind::BigArcade { script_path } => {
+                let name = script_path.rsplit('/').next().unwrap_or(script_path);
+                format!("BigArcade - {name}")
+            }
             AppKind::Assistant => "Big - Assistente Virtual".to_string(),
             AppKind::About => "Sobre o BigOS".to_string(),
         }
@@ -49,6 +58,9 @@ impl AppKind {
             AppKind::MailClient => [680.0, 460.0],
             AppKind::BbsClient => [660.0, 460.0],
             AppKind::BigoBrowser => [640.0, 440.0],
+            AppKind::Minesweeper => [340.0, 415.0],
+            AppKind::Snake => [460.0, 480.0],
+            AppKind::BigArcade { .. } => [520.0, 445.0],
             AppKind::Assistant => [430.0, 380.0],
             AppKind::About => [390.0, 260.0],
         }
@@ -63,6 +75,9 @@ impl AppKind {
             AppKind::MailClient => "bigmail",
             AppKind::BbsClient => "bbbs",
             AppKind::BigoBrowser => "bigobrowser",
+            AppKind::Minesweeper => "big_mines",
+            AppKind::Snake => "big_snake",
+            AppKind::BigArcade { .. } => "bigarcade",
             AppKind::Assistant => "big-assistant",
             AppKind::About => "big-about",
         }
@@ -122,8 +137,22 @@ impl ProcessManager {
                 | AppKind::MailClient
                 | AppKind::BbsClient
                 | AppKind::BigoBrowser
+                | AppKind::Minesweeper
+                | AppKind::Snake
         ) {
             if let Some(existing_id) = self.windows.iter().find(|w| w.app == app).map(|w| w.id) {
+                self.restore_and_focus(existing_id);
+                return existing_id;
+            }
+        }
+
+        if let AppKind::BigArcade { ref script_path } = app {
+            if let Some(existing_id) = self
+                .windows
+                .iter()
+                .find(|w| matches!(&w.app, AppKind::BigArcade { script_path: p } if p == script_path))
+                .map(|w| w.id)
+            {
                 self.restore_and_focus(existing_id);
                 return existing_id;
             }

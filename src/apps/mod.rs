@@ -1,6 +1,8 @@
+pub mod arcade_runtime;
 pub mod bbs_client;
 pub mod browser;
 pub mod file_manager;
+pub mod games;
 pub mod mail_client;
 pub mod notepad;
 pub mod settings;
@@ -10,9 +12,12 @@ use std::collections::HashMap;
 
 use egui::{RichText, Ui, Vec2};
 
+use crate::apps::arcade_runtime::BigArcadeState;
 use crate::apps::bbs_client::BbsClientState;
 use crate::apps::browser::BigoBrowserState;
 use crate::apps::file_manager::FileManagerState;
+use crate::apps::games::minesweeper::MinesweeperState;
+use crate::apps::games::snake::SnakeState;
 use crate::apps::mail_client::MailClientState;
 use crate::apps::notepad::NotepadState;
 use crate::apps::settings::SettingsState;
@@ -32,6 +37,9 @@ pub struct AppRegistry {
     mail_clients: HashMap<WindowId, MailClientState>,
     bbs_clients: HashMap<WindowId, BbsClientState>,
     browsers: HashMap<WindowId, BigoBrowserState>,
+    minesweepers: HashMap<WindowId, MinesweeperState>,
+    snakes: HashMap<WindowId, SnakeState>,
+    arcades: HashMap<WindowId, BigArcadeState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -44,6 +52,9 @@ impl AppRegistry {
             self.mail_clients.remove(id);
             self.bbs_clients.remove(id);
             self.browsers.remove(id);
+            self.minesweepers.remove(id);
+            self.snakes.remove(id);
+            self.arcades.remove(id);
             self.settings.remove(id);
         }
     }
@@ -53,6 +64,7 @@ impl AppRegistry {
         ui: &mut Ui,
         window_id: WindowId,
         app: &AppKind,
+        is_focused: bool,
         kernel: &mut BigKernel,
         assistant: &mut BigAssistant,
     ) {
@@ -93,6 +105,21 @@ impl AppRegistry {
             AppKind::BigoBrowser => {
                 let state = self.browsers.entry(window_id).or_default();
                 state.show(ui, kernel);
+            }
+            AppKind::Minesweeper => {
+                let state = self.minesweepers.entry(window_id).or_default();
+                state.show(ui, is_focused, kernel);
+            }
+            AppKind::Snake => {
+                let state = self.snakes.entry(window_id).or_default();
+                state.show(ui, is_focused, kernel);
+            }
+            AppKind::BigArcade { script_path } => {
+                let state = self
+                    .arcades
+                    .entry(window_id)
+                    .or_insert_with(|| BigArcadeState::open(script_path.clone(), kernel));
+                state.show(ui, is_focused, kernel);
             }
             AppKind::Assistant => {
                 assistant.show(ui, kernel);

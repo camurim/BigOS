@@ -20,11 +20,18 @@ enum ActiveSubmenu {
     Settings,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProgramsThirdSubmenu {
+    None,
+    Comms,
+    Games,
+}
+
 /// Estado do Menu Iniciar retrô (estilo Win95 + estética 4Dwm/CDE).
 pub struct StartMenuState {
     pub open: bool,
     active_submenu: ActiveSubmenu,
-    comms_submenu_open: bool,
+    third_submenu: ProgramsThirdSubmenu,
     opened_this_frame: bool,
 }
 
@@ -33,7 +40,7 @@ impl Default for StartMenuState {
         Self {
             open: false,
             active_submenu: ActiveSubmenu::None,
-            comms_submenu_open: false,
+            third_submenu: ProgramsThirdSubmenu::None,
             opened_this_frame: false,
         }
     }
@@ -50,7 +57,7 @@ impl StartMenuState {
     pub fn toggle(&mut self) {
         self.open = !self.open;
         self.active_submenu = ActiveSubmenu::None;
-        self.comms_submenu_open = false;
+        self.third_submenu = ProgramsThirdSubmenu::None;
         if self.open {
             self.opened_this_frame = true;
         }
@@ -59,7 +66,7 @@ impl StartMenuState {
     pub fn close(&mut self) {
         self.open = false;
         self.active_submenu = ActiveSubmenu::None;
-        self.comms_submenu_open = false;
+        self.third_submenu = ProgramsThirdSubmenu::None;
     }
 
     /// Renderiza o Menu Iniciar ancorado logo acima do botão "BigOS" da barra inferior.
@@ -259,7 +266,7 @@ impl StartMenuState {
         match self.active_submenu {
             ActiveSubmenu::Programs => {
                 let sub_w = 204.0;
-                let sub_h = 8.0 + row_h * 5.0;
+                let sub_h = 8.0 + row_h * 6.0;
                 let sub_pos = Pos2::new(
                     menu_rect.right() - 2.0,
                     programs_row_y.min(desktop_rect.bottom() - sub_h),
@@ -267,6 +274,7 @@ impl StartMenuState {
                 let sub_rect = Rect::from_min_size(sub_pos, Vec2::new(sub_w, sub_h));
                 submenu_rect_drawn = Some(sub_rect);
                 let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 4.0;
+                let mut games_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
 
                 Area::new(Id::new("bigos_start_submenu_programs"))
                     .order(Order::Foreground)
@@ -282,7 +290,7 @@ impl StartMenuState {
                         );
                         let resp1 = draw_menu_row(ui, r1, ">_", "Terminal", false, false);
                         if resp1.hovered() {
-                            self.comms_submenu_open = false;
+                            self.third_submenu = ProgramsThirdSubmenu::None;
                         }
                         if resp1.clicked() {
                             kernel.dispatch(SystemCommand::OpenApp(AppKind::Terminal));
@@ -297,7 +305,7 @@ impl StartMenuState {
                         let resp2 =
                             draw_menu_row(ui, r2, "[]", "Explorador de Arquivos", false, false);
                         if resp2.hovered() {
-                            self.comms_submenu_open = false;
+                            self.third_submenu = ProgramsThirdSubmenu::None;
                         }
                         if resp2.clicked() {
                             kernel.dispatch(SystemCommand::OpenApp(AppKind::file_manager_home()));
@@ -311,7 +319,7 @@ impl StartMenuState {
                         );
                         let resp3 = draw_menu_row(ui, r3, "==", "Bloco de Notas", false, false);
                         if resp3.hovered() {
-                            self.comms_submenu_open = false;
+                            self.third_submenu = ProgramsThirdSubmenu::None;
                         }
                         if resp3.clicked() {
                             kernel.dispatch(SystemCommand::OpenFile(
@@ -327,7 +335,7 @@ impl StartMenuState {
                         );
                         let resp4 = draw_menu_row(ui, r4, "@>", "BigMail", false, false);
                         if resp4.hovered() {
-                            self.comms_submenu_open = false;
+                            self.third_submenu = ProgramsThirdSubmenu::None;
                         }
                         if resp4.clicked() {
                             kernel.dispatch(SystemCommand::OpenApp(AppKind::MailClient));
@@ -346,57 +354,155 @@ impl StartMenuState {
                             "<>",
                             "Comunicacoes",
                             true,
-                            self.comms_submenu_open,
+                            self.third_submenu == ProgramsThirdSubmenu::Comms,
                         );
                         if resp5.hovered() || resp5.clicked() {
-                            self.comms_submenu_open = true;
+                            self.third_submenu = ProgramsThirdSubmenu::Comms;
+                        }
+                        y += row_h;
+
+                        games_row_y = y;
+                        let r6 = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, y),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        let resp6 = draw_menu_row(
+                            ui,
+                            r6,
+                            "**",
+                            "Jogos",
+                            true,
+                            self.third_submenu == ProgramsThirdSubmenu::Games,
+                        );
+                        if resp6.hovered() || resp6.clicked() {
+                            self.third_submenu = ProgramsThirdSubmenu::Games;
                         }
                     });
 
-                // Submenu terciário: Programas -> Comunicacoes -> BBBS (+ BigoBrowser se instalado)
-                if self.comms_submenu_open {
-                    let browser_installed = kernel.installed_apps.is_installed("bigobrowser");
-                    let rows = if browser_installed { 2.0 } else { 1.0 };
-                    let t_w = 192.0;
-                    let t_h = 8.0 + row_h * rows;
-                    let t_pos = Pos2::new(
-                        sub_rect.right() - 2.0,
-                        comms_row_y.min(desktop_rect.bottom() - t_h),
-                    );
-                    let t_rect = Rect::from_min_size(t_pos, Vec2::new(t_w, t_h));
-                    third_submenu_rect = Some(t_rect);
+                match self.third_submenu {
+                    ProgramsThirdSubmenu::Comms => {
+                        let browser_installed = kernel.installed_apps.is_installed("bigobrowser");
+                        let rows = if browser_installed { 2.0 } else { 1.0 };
+                        let t_w = 192.0;
+                        let t_h = 8.0 + row_h * rows;
+                        let t_pos = Pos2::new(
+                            sub_rect.right() - 2.0,
+                            comms_row_y.min(desktop_rect.bottom() - t_h),
+                        );
+                        let t_rect = Rect::from_min_size(t_pos, Vec2::new(t_w, t_h));
+                        third_submenu_rect = Some(t_rect);
 
-                    Area::new(Id::new("bigos_start_submenu_comms"))
-                        .order(Order::Foreground)
-                        .fixed_pos(t_pos)
-                        .show(ctx, |ui| {
-                            ui.allocate_rect(t_rect, Sense::hover());
-                            draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
+                        Area::new(Id::new("bigos_start_submenu_comms"))
+                            .order(Order::Foreground)
+                            .fixed_pos(t_pos)
+                            .show(ctx, |ui| {
+                                ui.allocate_rect(t_rect, Sense::hover());
+                                draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
 
-                            let mut ty = t_rect.top() + 4.0;
-                            let bbs_r = Rect::from_min_size(
-                                Pos2::new(t_rect.left() + 4.0, ty),
-                                Vec2::new(t_w - 8.0, row_h),
-                            );
-                            if draw_menu_row(ui, bbs_r, "##", "BBBS", false, false).clicked() {
-                                kernel.dispatch(SystemCommand::OpenApp(AppKind::BbsClient));
-                                self.close();
-                            }
-                            ty += row_h;
-
-                            if browser_installed {
-                                let br_r = Rect::from_min_size(
+                                let mut ty = t_rect.top() + 4.0;
+                                let bbs_r = Rect::from_min_size(
                                     Pos2::new(t_rect.left() + 4.0, ty),
                                     Vec2::new(t_w - 8.0, row_h),
                                 );
-                                if draw_menu_row(ui, br_r, "ww", "BigoBrowser 1.0", false, false)
-                                    .clicked()
-                                {
-                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::BigoBrowser));
+                                if draw_menu_row(ui, bbs_r, "##", "BBBS", false, false).clicked() {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::BbsClient));
                                     self.close();
                                 }
-                            }
-                        });
+                                ty += row_h;
+
+                                if browser_installed {
+                                    let br_r = Rect::from_min_size(
+                                        Pos2::new(t_rect.left() + 4.0, ty),
+                                        Vec2::new(t_w - 8.0, row_h),
+                                    );
+                                    if draw_menu_row(
+                                        ui,
+                                        br_r,
+                                        "ww",
+                                        "BigoBrowser 1.0",
+                                        false,
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        kernel.dispatch(SystemCommand::OpenApp(
+                                            AppKind::BigoBrowser,
+                                        ));
+                                        self.close();
+                                    }
+                                }
+                            });
+                    }
+                    ProgramsThirdSubmenu::Games => {
+                        let has_mines = kernel.installed_apps.is_installed("big_mines");
+                        let has_snake = kernel.installed_apps.is_installed("big_snake");
+                        let rows = ((has_mines as usize) + (has_snake as usize)).max(1) as f32;
+                        let t_w = 216.0;
+                        let t_h = 8.0 + row_h * rows;
+                        let t_pos = Pos2::new(
+                            sub_rect.right() - 2.0,
+                            games_row_y.min(desktop_rect.bottom() - t_h),
+                        );
+                        let t_rect = Rect::from_min_size(t_pos, Vec2::new(t_w, t_h));
+                        third_submenu_rect = Some(t_rect);
+
+                        Area::new(Id::new("bigos_start_submenu_games"))
+                            .order(Order::Foreground)
+                            .fixed_pos(t_pos)
+                            .show(ctx, |ui| {
+                                ui.allocate_rect(t_rect, Sense::hover());
+                                draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
+
+                                let mut ty = t_rect.top() + 4.0;
+                                if !has_mines && !has_snake {
+                                    let empty_r = Rect::from_min_size(
+                                        Pos2::new(t_rect.left() + 4.0, ty),
+                                        Vec2::new(t_w - 8.0, row_h),
+                                    );
+                                    ui.painter().text(
+                                        Pos2::new(empty_r.left() + 8.0, empty_r.center().y),
+                                        Align2::LEFT_CENTER,
+                                        "(Baixe na BBBS ou bww)",
+                                        FontId::new(11.0, FontFamily::Monospace),
+                                        SystemAppearance::color(app.text_muted),
+                                    );
+                                }
+                                if has_mines {
+                                    let r = Rect::from_min_size(
+                                        Pos2::new(t_rect.left() + 4.0, ty),
+                                        Vec2::new(t_w - 8.0, row_h),
+                                    );
+                                    if draw_menu_row(
+                                        ui,
+                                        r,
+                                        "*!",
+                                        "Campo Minado do Bigode",
+                                        false,
+                                        false,
+                                    )
+                                    .clicked()
+                                    {
+                                        kernel
+                                            .dispatch(SystemCommand::OpenApp(AppKind::Minesweeper));
+                                        self.close();
+                                    }
+                                    ty += row_h;
+                                }
+                                if has_snake {
+                                    let r = Rect::from_min_size(
+                                        Pos2::new(t_rect.left() + 4.0, ty),
+                                        Vec2::new(t_w - 8.0, row_h),
+                                    );
+                                    if draw_menu_row(ui, r, "~~", "BigSnake 97", false, false)
+                                        .clicked()
+                                    {
+                                        kernel.dispatch(SystemCommand::OpenApp(AppKind::Snake));
+                                        self.close();
+                                    }
+                                }
+                            });
+                    }
+                    ProgramsThirdSubmenu::None => {}
                 }
             }
             ActiveSubmenu::Documents => {

@@ -96,6 +96,11 @@ impl BwwRegistry {
                     url: "bww://arquivos.bww".to_string(),
                 },
                 BwwBlock::Link {
+                    label: "[JOGOS]   Clube Shareware 97 — Jogos Gratis! (bww://jogos.bww)"
+                        .to_string(),
+                    url: "bww://jogos.bww".to_string(),
+                },
+                BwwBlock::Link {
                     label: "[CORP]    Intranet Restrita Bigode Corp. (bww://corp.bww/intranet)"
                         .to_string(),
                     url: "bww://corp.bww/intranet".to_string(),
@@ -113,13 +118,15 @@ impl BwwRegistry {
             ],
         });
 
-        // 2. bww://forum.bww — Fórum retrô com pistas narrativas
+        // 2. bww://forum.bww
         reg.register_page(BwwPage {
             url: "bww://forum.bww".to_string(),
             title: "Forum Underground — bww://forum.bww".to_string(),
             blocks: vec![
                 BwwBlock::Heading("Forum Underground BigOS — Topicos Recentes".to_string()),
-                BwwBlock::Subheading("[Topico #404] Alguem conseguiu entrar na Intranet?".to_string()),
+                BwwBlock::Subheading(
+                    "[Topico #404] Alguem conseguiu entrar na Intranet?".to_string(),
+                ),
                 BwwBlock::Paragraph(
                     "Autor: HackerDeDisquete97\n\
                      Tentei entrar em bww://corp.bww/intranet mas pede senha! Ouvi dizer que o\n\
@@ -127,7 +134,9 @@ impl BwwRegistry {
                         .to_string(),
                 ),
                 BwwBlock::Divider,
-                BwwBlock::Subheading("[Topico #405] Arquivos vazados em bww://arquivos.bww".to_string()),
+                BwwBlock::Subheading(
+                    "[Topico #405] Arquivos vazados em bww://arquivos.bww".to_string(),
+                ),
                 BwwBlock::Paragraph(
                     "Autor: Operador_Zero\n\
                      Subi o manual_secreto.txt e a chave_acesso.key no repositorio underground.\n\
@@ -146,7 +155,7 @@ impl BwwRegistry {
             ],
         });
 
-        // 3. bww://arquivos.bww — Repositório underground com downloads narrativos
+        // 3. bww://arquivos.bww
         reg.register_page(BwwPage {
             url: "bww://arquivos.bww".to_string(),
             title: "Repositorio Underground — bww://arquivos.bww".to_string(),
@@ -164,8 +173,9 @@ impl BwwRegistry {
                         category: BbsCategory::ConfidentialDocs,
                         filename: "manual_secreto.txt".to_string(),
                         size_kb: 28,
-                        description: "Manual nao oficial de manutencao do BigKernel e senhas padrao."
-                            .to_string(),
+                        description:
+                            "Manual nao oficial de manutencao do BigKernel e senhas padrao."
+                                .to_string(),
                         target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/manual_secreto.txt"),
                         payload_content: "=== MANUAL SECRETO DO BIGKERNEL (USO INTERNO) ===\n\n\
                                           1. A senha padrao da Intranet (bww://corp.bww/intranet) e\n\
@@ -205,7 +215,78 @@ impl BwwRegistry {
             ],
         });
 
-        // 4. bww://corp.bww/intranet — Formulário de senha narrativo
+        // 4. bww://jogos.bww — Clube Shareware 97 (download do BigSnake 97)
+        reg.register_page(BwwPage {
+            url: "bww://jogos.bww".to_string(),
+            title: "Clube Shareware 97 — bww://jogos.bww".to_string(),
+            blocks: vec![
+                BwwBlock::AsciiBanner(
+                    "╔══════════════════════════════════════════════════════════╗\n\
+                     ║       CLUBE SHAREWARE 97 — JOGOS PARA BigOS 0.1.0        ║\n\
+                     ╚══════════════════════════════════════════════════════════╝"
+                        .to_string(),
+                ),
+                BwwBlock::Heading("Destaque da Semana: BigSnake 97".to_string()),
+                BwwBlock::Paragraph(
+                    "O classico jogo da cobrinha em fosforo CRT verde ou azul IRIX!\n\
+                     Rumores dizem que chegar a 300 pontos ou a Fase 3 revela um codigo\n\
+                     secreto escondido no microkernel da Bigode Corp."
+                        .to_string(),
+                ),
+                BwwBlock::DownloadButton {
+                    item: DownloadableItem {
+                        id: "big_snake_installer".to_string(),
+                        category: BbsCategory::GamesAndLeisure,
+                        filename: "big_snake.exe".to_string(),
+                        size_kb: 210,
+                        description:
+                            "BigSnake 97 — Cobrinha retrô com fases, obstaculos e glitch secreto!"
+                                .to_string(),
+                        target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/big_snake.exe"),
+                        payload_content: "#!/bigos/installer\n\
+                                          APP_ID=big_snake\n\
+                                          VERSION=1.97\n\
+                                          TITLE=BigSnake 97\n"
+                            .to_string(),
+                        unlocks_app: Some("big_snake".to_string()),
+                    },
+                },
+                BwwBlock::Divider,
+                BwwBlock::Heading("BigArcade (.bgame em Lua): Firewall Breaker 97".to_string()),
+                BwwBlock::Paragraph(
+                    "Clone retrô de Breakout/Arkanoid rodando direto no BigArcade Runtime!\n\
+                     Quebre todos os blocos do Firewall na Fase 2 para extrair um dump confidencial."
+                        .to_string(),
+                ),
+                BwwBlock::DownloadButton {
+                    item: DownloadableItem {
+                        id: "bgame_firewall_breaker".to_string(),
+                        category: BbsCategory::GamesAndLeisure,
+                        filename: "firewall_breaker.bgame".to_string(),
+                        size_kb: 32,
+                        description:
+                            "Firewall Breaker 97 (.bgame) — Arkanoid em Lua; quebre a Fase 2!"
+                                .to_string(),
+                        target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/firewall_breaker.bgame"),
+                        payload_content: crate::apps::arcade_runtime::FIREWALL_BREAKER_LUA
+                            .to_string(),
+                        unlocks_app: None,
+                    },
+                },
+                BwwBlock::Divider,
+                BwwBlock::Paragraph(
+                    "Procurando o Campo Minado do Bigode (big_mines.exe)?\n\
+                     Ele esta disponivel na BBBS em [F] -> Jogos & Lazer!"
+                        .to_string(),
+                ),
+                BwwBlock::Link {
+                    label: "<- Voltar ao Portal (bww://portal.bww)".to_string(),
+                    url: "bww://portal.bww".to_string(),
+                },
+            ],
+        });
+
+        // 5. bww://corp.bww/intranet
         reg.register_page(BwwPage {
             url: "bww://corp.bww/intranet".to_string(),
             title: "Intranet Restrita — Bigode Corp.".to_string(),
@@ -218,7 +299,7 @@ impl BwwRegistry {
                 ),
                 BwwBlock::Paragraph(
                     "Acesso restrito a engenheiros credenciados do Projeto BIG.\n\
-                     Insira a senha de acesso (dica: veja /sys/bigos.conf ou bww://arquivos.bww):"
+                     Insira a senha de acesso (dica: veja /sys/bigos.conf, bww://arquivos.bww ou BigSnake 97):"
                         .to_string(),
                 ),
                 BwwBlock::PasswordForm {
@@ -237,7 +318,7 @@ impl BwwRegistry {
             ],
         });
 
-        // 5. bww://corp.bww/confidencial — Página desbloqueada pela senha da Intranet
+        // 6. bww://corp.bww/confidencial
         reg.register_page(BwwPage {
             url: "bww://corp.bww/confidencial".to_string(),
             title: "Diretoria Confidencial — Projeto BIG".to_string(),
@@ -258,8 +339,9 @@ impl BwwRegistry {
                         category: BbsCategory::ConfidentialDocs,
                         filename: "relatorio_diretoria_big.txt".to_string(),
                         size_kb: 14,
-                        description: "Copia oficial do memorando da diretoria sobre o Projeto BIG."
-                            .to_string(),
+                        description:
+                            "Copia oficial do memorando da diretoria sobre o Projeto BIG."
+                                .to_string(),
                         target_vfs_path: format!("{DOWNLOADS_VFS_DIR}/relatorio_diretoria_big.txt"),
                         payload_content: "=== MEMORANDO CONFIDENCIAL — BIGODE CORP. ===\n\n\
                                           Voce acessou a area restrita da Intranet via BigoBrowser 1.0!\n\
@@ -306,6 +388,7 @@ mod tests {
         let mut reg = BwwRegistry::default_seeded();
         assert!(reg.get_page("bww://portal.bww").is_some());
         assert!(reg.get_page("bww://arquivos.bww").is_some());
+        assert!(reg.get_page("bww://jogos.bww").is_some());
         assert!(reg.get_page("bww://corp.bww/intranet").is_some());
 
         let count = reg.record_visit("bww://portal.bww");

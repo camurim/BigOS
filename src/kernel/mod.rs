@@ -8,7 +8,8 @@ pub mod scripting;
 pub mod vfs;
 
 use apps_registry::{
-    BbsRepository, DownloadableItem, InstalledAppsRegistry, INSTALLED_APPS_VFS_PATH,
+    BbsRepository, DownloadableItem, GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH,
+    INSTALLED_APPS_VFS_PATH,
 };
 use bww::{BwwPage, BwwRegistry};
 use config::{SystemAppearance, APPEARANCE_VFS_PATH};
@@ -29,6 +30,7 @@ pub struct BigKernel {
     pub appearance: SystemAppearance,
     pub mail: MailDatabase,
     pub installed_apps: InstalledAppsRegistry,
+    pub games_save: GamesSaveData,
     pub bbs_repo: BbsRepository,
     pub bww: BwwRegistry,
     pub scheduled_emails: Vec<ScheduledEmail>,
@@ -62,6 +64,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| InstalledAppsRegistry::from_json(&json).ok())
             .unwrap_or_default();
+        let games_save = vfs
+            .read_file(GAMES_SAVE_VFS_PATH)
+            .ok()
+            .and_then(|json| GamesSaveData::from_json(&json).ok())
+            .unwrap_or_default();
 
         let mut kernel = Self {
             events: EventBus::new(),
@@ -70,6 +77,7 @@ impl BigKernel {
             appearance,
             mail,
             installed_apps,
+            games_save,
             bbs_repo: BbsRepository::default_seeded(),
             bww: BwwRegistry::default_seeded(),
             scheduled_emails: Vec::new(),
@@ -118,6 +126,50 @@ impl BigKernel {
             });
         }
         newly_installed
+    }
+
+    /// Persiste `/sys/games_save.json` no VFS.
+    pub fn save_games_data(&mut self) {
+        if let Ok(json) = self.games_save.to_json() {
+            let _ = self.vfs.write_system_file(GAMES_SAVE_VFS_PATH, &json);
+        }
+    }
+
+    pub fn record_game_score(&mut self, game_id: &str, score: u32, level: u32) {
+        self.games_save.record_score(game_id, score, level);
+        self.save_games_data();
+        self.events.emit(KernelEvent::GameScoreUpdated {
+            game_id: game_id.to_string(),
+            score,
+            level,
+        });
+    }
+
+    pub fn record_game_milestone(&mut self, game_id: &str, milestone_id: &str, value: u32) -> bool {
+        let is_new = self.games_save.record_milestone(game_id, milestone_id);
+        self.save_games_data();
+        if is_new {
+            self.system_log.push(format!(
+                "[GAME] Marco atingido em '{game_id}': {milestone_id} (valor={value})"
+            ));
+            self.events.emit(KernelEvent::GameMilestoneReached {
+                game_id: game_id.to_string(),
+                milestone_id: milestone_id.to_string(),
+                value,
+            });
+        }
+        is_new
+    }
+
+    pub fn record_game_over(&mut self, game_id: &str, final_score: u32, won: bool) {
+        self.games_save
+            .record_game_over(game_id, final_score, won);
+        self.save_games_data();
+        self.events.emit(KernelEvent::GameOver {
+            game_id: game_id.to_string(),
+            final_score,
+            won,
+        });
     }
 
     /// Registra ou atualiza uma página da Bigode Wide Web (`bww://`) via Lua.
@@ -376,6 +428,21 @@ impl BigKernel {
                     let id = self.processes.spawn(app.clone());
                     self.system_log.push(format!(
                         "[VFS]  Explorador aberto em '{normalized}' (win #{})",
+                        id.0
+                    ));
+                    self.events.emit(KernelEvent::AppOpened {
+                        window_id: id,
+                        app,
+                    });
+                }
+                SystemCommand::RunBgame(path) => {
+                    let normalized = VirtualFileSystem::normalize_path("/", &path);
+                    let app = AppKind::BigArcade {
+                        script_path: normalized.clone(),
+                    };
+                    let id = self.processes.spawn(app.clone());
+                    self.system_log.push(format!(
+                        "[GAME] BigArcade iniciado: '{normalized}' (win #{})",
                         id.0
                     ));
                     self.events.emit(KernelEvent::AppOpened {

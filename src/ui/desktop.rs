@@ -17,6 +17,8 @@ pub enum DesktopIconKind {
     BigMail,
     Bbbs,
     BigoBrowser,
+    Minesweeper,
+    Snake,
     Settings,
     Assistant,
 }
@@ -50,6 +52,14 @@ const DESKTOP_ICONS: &[DesktopIconDef] = &[
     DesktopIconDef {
         kind: DesktopIconKind::BigoBrowser,
         label: "BigoBrowser",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::Minesweeper,
+        label: "BigMines",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::Snake,
+        label: "BigSnake",
     },
     DesktopIconDef {
         kind: DesktopIconKind::Settings,
@@ -132,10 +142,15 @@ impl DesktopState {
         let bevel_light = SystemAppearance::color(appearance.bevel_light);
         let unread_mail = kernel.mail.total_unread_inbox();
         let browser_installed = kernel.installed_apps.is_installed("bigobrowser");
+        let mines_installed = kernel.installed_apps.is_installed("big_mines");
+        let snake_installed = kernel.installed_apps.is_installed("big_snake");
 
         let mut visible_slot = 0usize;
         for icon_def in DESKTOP_ICONS.iter() {
-            if icon_def.kind == DesktopIconKind::BigoBrowser && !browser_installed {
+            if (icon_def.kind == DesktopIconKind::BigoBrowser && !browser_installed)
+                || (icon_def.kind == DesktopIconKind::Minesweeper && !mines_installed)
+                || (icon_def.kind == DesktopIconKind::Snake && !snake_installed)
+            {
                 continue;
             }
             let max_rows = ((desktop_rect.height() - 36.0) / (tile_size.y + vertical_gap))
@@ -179,6 +194,12 @@ impl DesktopState {
                     }
                     DesktopIconKind::BigoBrowser => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::BigoBrowser))
+                    }
+                    DesktopIconKind::Minesweeper => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::Minesweeper))
+                    }
+                    DesktopIconKind::Snake => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::Snake))
                     }
                     DesktopIconKind::Settings => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Settings))
@@ -494,7 +515,6 @@ fn draw_retro_icon(
             }
         }
         DesktopIconKind::BigoBrowser => {
-            // Globo retrô da Bigode Wide Web (bww)
             let frame = Rect::from_min_max(
                 Pos2::new(rect.left() + 4.0, rect.top() + 2.0),
                 Pos2::new(rect.right() - 4.0, rect.bottom() - 2.0),
@@ -506,6 +526,37 @@ fn draw_retro_icon(
                 "bww",
                 FontId::new(12.0, FontFamily::Monospace),
                 Color32::from_rgb(255, 255, 110),
+            );
+        }
+        DesktopIconKind::Minesweeper => {
+            let tile = Rect::from_min_max(
+                Pos2::new(rect.left() + 5.0, rect.top() + 2.0),
+                Pos2::new(rect.right() - 5.0, rect.bottom() - 2.0),
+            );
+            draw_bevel_rect(painter, tile, surface, true, true);
+            painter.text(
+                tile.center(),
+                Align2::CENTER_CENTER,
+                "*",
+                FontId::new(20.0, FontFamily::Monospace),
+                Color32::from_rgb(200, 32, 32),
+            );
+        }
+        DesktopIconKind::Snake => {
+            let screen = Rect::from_min_max(
+                Pos2::new(rect.left() + 3.0, rect.top() + 2.0),
+                Pos2::new(rect.right() - 3.0, rect.bottom() - 2.0),
+            );
+            draw_bevel_rect(painter, screen, palette::TERMINAL_BG, true, true);
+            painter.rect_filled(
+                Rect::from_min_size(Pos2::new(screen.left() + 6.0, screen.center().y - 3.0), Vec2::new(20.0, 6.0)),
+                CornerRadius::ZERO,
+                palette::TERMINAL_FG,
+            );
+            painter.rect_filled(
+                Rect::from_min_size(Pos2::new(screen.right() - 10.0, screen.center().y - 3.0), Vec2::new(5.0, 5.0)),
+                CornerRadius::ZERO,
+                accent,
             );
         }
         DesktopIconKind::Settings => {

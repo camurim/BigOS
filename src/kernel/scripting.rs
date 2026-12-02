@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, LuaOptions, RegistryKey, StdLib, Table};
 
-use crate::kernel::apps_registry::{BbsCategory, DownloadableItem};
+use crate::kernel::apps_registry::{BbsCategory, DownloadableItem, GamesSaveData};
 use crate::kernel::bww::{BwwBlock, BwwPage};
 use crate::kernel::events::KernelEvent;
 use crate::kernel::mail::{
@@ -29,6 +29,7 @@ pub enum ScriptAction {
 
 type CallbackMap = Rc<RefCell<HashMap<String, Vec<RegistryKey>>>>;
 type ActionQueue = Rc<RefCell<Vec<ScriptAction>>>;
+type SharedGamesSave = Rc<RefCell<GamesSaveData>>;
 
 /// Motor de scripting Lua 5.4 (sandboxed e 100% vendored) do BigOS.
 /// Permite estender o SO com histórias, missões e eventos em `./mods/*.lua`
@@ -37,18 +38,25 @@ pub struct ScriptEngine {
     lua: Lua,
     callbacks: CallbackMap,
     actions: ActionQueue,
+    games_save: SharedGamesSave,
     loaded_mods: Vec<String>,
+}
+
+/// Cria uma VM Lua 5.4 sandboxed (sem io, os, package ou debug),
+/// compartilhada entre o motor de mods e o BigArcade Runtime.
+pub fn create_sandboxed_lua() -> Result<Lua, String> {
+    let safe_libs = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8;
+    Lua::new_with(safe_libs, LuaOptions::default())
+        .map_err(|e| format!("Falha ao inicializar VM Lua: {e}"))
 }
 
 impl ScriptEngine {
     pub fn new() -> Result<Self, String> {
-        // Sandbox: apenas bibliotecas puras seguras (sem io, os, package ou debug)
-        let safe_libs = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8;
-        let lua = Lua::new_with(safe_libs, LuaOptions::default())
-            .map_err(|e| format!("Falha ao inicializar VM Lua: {e}"))?;
+        let lua = create_sandboxed_lua()?;
 
         let callbacks: CallbackMap = Rc::new(RefCell::new(HashMap::new()));
         let actions: ActionQueue = Rc::new(RefCell::new(Vec::new()));
+        let games_save: SharedGamesSave = Rc::new(RefCell::new(GamesSaveData::default()));
 
         let bigos_table = lua
             .create_table()
@@ -206,6 +214,30 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.register_bww_page: {e}"))?;
         }
 
+        // bigos.get_game_high_score(game_id) -> u32
+        {
+            let gs = Rc::clone(&games_save);
+            let f = lua
+                .create_function(move |_, game_id: String| Ok(gs.borrow().high_score(&game_id)))
+                .map_err(|e| format!("Erro registrando bigos.get_game_high_score: {e}"))?;
+            bigos_table
+                .set("get_game_high_score", f)
+                .map_err(|e| format!("Erro expondo bigos.get_game_high_score: {e}"))?;
+        }
+
+        // bigos.is_game_milestone_done(game_id, milestone_id) -> bool
+        {
+            let gs = Rc::clone(&games_save);
+            let f = lua
+                .create_function(move |_, (game_id, milestone_id): (String, String)| {
+                    Ok(gs.borrow().is_milestone_done(&game_id, &milestone_id))
+                })
+                .map_err(|e| format!("Erro registrando bigos.is_game_milestone_done: {e}"))?;
+            bigos_table
+                .set("is_game_milestone_done", f)
+                .map_err(|e| format!("Erro expondo bigos.is_game_milestone_done: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -214,6 +246,7 @@ impl ScriptEngine {
             lua,
             callbacks,
             actions,
+            games_save,
             loaded_mods: Vec::new(),
         })
     }
@@ -300,6 +333,11 @@ impl ScriptEngine {
             .map_err(|e| e.to_string())
     }
 
+    /// Sincroniza o estado atual de recordes/conquistas dos jogos para consulta síncrona em Lua.
+    pub fn sync_games_save(&self, save: &GamesSaveData) {
+        *self.games_save.borrow_mut() = save.clone();
+    }
+
     /// Dispara os callbacks Lua registrados para os eventos do frame atual
     /// e retorna as ações produzidas pelos scripts.
     pub fn on_events(&mut self, events: &[KernelEvent]) -> Vec<ScriptAction> {
@@ -379,6 +417,11 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::WebPageVisited { .. } => "WebPageVisited",
         KernelEvent::BwwFormSubmitted { .. } => "BwwFormSubmitted",
         KernelEvent::ExternalDownloadBlocked { .. } => "ExternalDownloadBlocked",
+        KernelEvent::GameStarted { .. } => "GameStarted",
+        KernelEvent::GameScoreUpdated { .. } => "GameScoreUpdated",
+        KernelEvent::GameMilestoneReached { .. } => "GameMilestoneReached",
+        KernelEvent::GameOver { .. } => "GameOver",
+        KernelEvent::BigCommentRequested { .. } => "BigCommentRequested",
     }
 }
 
@@ -674,6 +717,39 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         }
         KernelEvent::ExternalDownloadBlocked { url } => {
             tbl.set("url", url.as_str())?;
+        }
+        KernelEvent::GameStarted { game_id } => {
+            tbl.set("game_id", game_id.as_str())?;
+        }
+        KernelEvent::GameScoreUpdated {
+            game_id,
+            score,
+            level,
+        } => {
+            tbl.set("game_id", game_id.as_str())?;
+            tbl.set("score", *score)?;
+            tbl.set("level", *level)?;
+        }
+        KernelEvent::GameMilestoneReached {
+            game_id,
+            milestone_id,
+            value,
+        } => {
+            tbl.set("game_id", game_id.as_str())?;
+            tbl.set("milestone_id", milestone_id.as_str())?;
+            tbl.set("value", *value)?;
+        }
+        KernelEvent::GameOver {
+            game_id,
+            final_score,
+            won,
+        } => {
+            tbl.set("game_id", game_id.as_str())?;
+            tbl.set("final_score", *final_score)?;
+            tbl.set("won", *won)?;
+        }
+        KernelEvent::BigCommentRequested { text } => {
+            tbl.set("text", text.as_str())?;
         }
     }
 

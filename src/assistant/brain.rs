@@ -523,6 +523,36 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::GameStarted { .. } => {
+                    self.adjust_patience(-4);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Trabalhar que e bom nada, ne? Pelo menos tenta nao passar vergonha.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::GameOver {
+                    won: false,
+                    final_score,
+                    ..
+                } if *final_score < 100 => {
+                    self.adjust_patience(-5);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Minha avo joga melhor que isso usando um mouse de bolinha sujo.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::GameMilestoneReached { .. } => {
+                    self.say(
+                        BigMood::Surpreso,
+                        "Espera ai... o que foi esse sinal estranho que saiu do jogo? Acho que isso nao era so um passatempo.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::BigCommentRequested { text } => {
+                    self.say(BigMood::Sarcastico, text.clone(), Self::default_replies());
+                }
                 _ => {}
             }
         }
@@ -774,5 +804,29 @@ mod tests {
         }]);
         assert_eq!(brain.humor, BigMood::Irritado);
         assert!(brain.current_speech.contains("403-BIG"));
+    }
+
+    #[test]
+    fn reacts_to_game_events() {
+        let mut brain = BigBrain::new();
+        brain.on_events(&[KernelEvent::GameStarted {
+            game_id: "big_snake".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("vergonha"));
+
+        brain.on_events(&[KernelEvent::GameOver {
+            game_id: "big_snake".to_string(),
+            final_score: 20,
+            won: false,
+        }]);
+        assert!(brain.current_speech.contains("mouse de bolinha"));
+
+        brain.on_events(&[KernelEvent::GameMilestoneReached {
+            game_id: "big_snake".to_string(),
+            milestone_id: "fase_3_ou_300pts".to_string(),
+            value: 300,
+        }]);
+        assert_eq!(brain.humor, BigMood::Surpreso);
+        assert!(brain.current_speech.contains("sinal estranho"));
     }
 }

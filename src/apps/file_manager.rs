@@ -123,6 +123,8 @@ impl FileManagerState {
                         ""
                     } else if perms.locked {
                         " [BLOQUEADO]"
+                    } else if entry.name.ends_with(".bgame") {
+                        " [GAME]"
                     } else if perms.readonly {
                         " [RO]"
                     } else {
@@ -163,7 +165,11 @@ impl FileManagerState {
                             match kernel.read_vfs_file(&entry.path) {
                                 Ok(_) => {
                                     self.status_msg = None;
-                                    kernel.dispatch(SystemCommand::OpenFile(entry.path));
+                                    if entry.name.ends_with(".bgame") {
+                                        kernel.dispatch(SystemCommand::RunBgame(entry.path));
+                                    } else {
+                                        kernel.dispatch(SystemCommand::OpenFile(entry.path));
+                                    }
                                 }
                                 Err(err) => {
                                     self.status_msg = Some(err.to_string());
