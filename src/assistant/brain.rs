@@ -694,6 +694,36 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::MagicWordTriggered { .. } => {
+                    self.adjust_patience(-12);
+                    self.say(
+                        BigMood::Irritado,
+                        "Ah ah ah! Voce nao disse a palavra magica! ...Espera, esse cara invadiu o MEU sistema?!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::MagicWordCloseBlocked { .. } => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Clicar no X nao vai adiantar! Tente ser educado... ou mate o processo no BigMonitor 97.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::MagicWordEasterEgg { kind } if kind == "busted_f12" => {
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Planilha do Q4?! HAHA! Boa tentativa escondendo a bagunca do chefe!",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::MagicWordDismissed { method } if method == "magic_word" => {
+                    self.adjust_patience(6);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Viu so o que um simples 'por favor' resolve? Educacao ainda funciona em 1997.",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -1066,5 +1096,29 @@ mod tests {
             cycles_used: 34,
         }]);
         assert!(brain.current_speech.contains("placa-mae"));
+    }
+
+    #[test]
+    fn reacts_to_magic_word_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::MagicWordTriggered {
+            reason: "invasao".to_string(),
+        }]);
+        assert_eq!(brain.humor, BigMood::Irritado);
+        assert!(brain.current_speech.contains("palavra magica"));
+
+        brain.on_events(&[KernelEvent::MagicWordCloseBlocked { attempt: 1 }]);
+        assert!(brain.current_speech.contains("educado"));
+
+        brain.on_events(&[KernelEvent::MagicWordEasterEgg {
+            kind: "busted_f12".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("Planilha"));
+
+        brain.on_events(&[KernelEvent::MagicWordDismissed {
+            method: "magic_word".to_string(),
+        }]);
+        assert!(brain.current_speech.contains("por favor"));
     }
 }

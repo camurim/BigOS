@@ -44,6 +44,9 @@ pub struct BigKernel {
     pub antivirus: AntivirusDatabase,
     pub dev_challenges: DevChallengesRegistry,
     pub pending_dev_challenge: Option<String>,
+    pub magic_word_lock_active: bool,
+    pub magic_word_pending_immediate: bool,
+    pub magic_word_close_attempts: u32,
     pub resources: SystemResources,
     pub audio: ChiptuneEngine,
     pub bbs_repo: BbsRepository,
@@ -106,6 +109,9 @@ impl BigKernel {
             antivirus,
             dev_challenges,
             pending_dev_challenge: None,
+            magic_word_lock_active: false,
+            magic_word_pending_immediate: false,
+            magic_word_close_attempts: 0,
             resources: SystemResources::new(),
             audio: ChiptuneEngine::new(),
             bbs_repo: BbsRepository::default_seeded(),
@@ -496,6 +502,9 @@ impl BigKernel {
                     self.antivirus.glitch_intensity = 0.0;
                     self.save_antivirus_db();
                 }
+                if modifier_id == "magicword_lock" {
+                    self.dismiss_magic_word("process_killed");
+                }
                 self.system_log.push(format!(
                     "[MON]  Processo suspeito '{name}' (PID {pid}) finalizado — sobrecarga aliviada."
                 ));
@@ -630,6 +639,54 @@ impl BigKernel {
         }
         self.pending_dev_challenge = Some(challenge_id.to_string());
         self.dispatch(SystemCommand::OpenApp(AppKind::BigDev));
+    }
+
+    /// Ativa a trava visual/sonora do MagicWord e injeta o processo `magicword_lock.exe` no BigMonitor 97.
+    pub fn activate_magic_word_lock(&mut self, reason: &str) {
+        if !self.magic_word_lock_active {
+            self.magic_word_lock_active = true;
+            self.magic_word_close_attempts = 0;
+            self.resources.add_stress_modifier(
+                "magicword_lock",
+                "magicword_lock.exe",
+                24.0,
+                4_096,
+                6.0,
+                0.0,
+                true,
+                self.processes.windows(),
+            );
+            self.system_log.push(format!(
+                "[SEC]  MagicWord ativado ('{reason}'): trava de janela e audio em loop."
+            ));
+            self.events.emit(KernelEvent::MagicWordTriggered {
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    /// Encerra a trava do MagicWord, remove `magicword_lock.exe`, fecha a janela e emite `MagicWordDismissed`.
+    pub fn dismiss_magic_word(&mut self, method: &str) {
+        self.magic_word_lock_active = false;
+        self.magic_word_pending_immediate = false;
+        self.magic_word_close_attempts = 0;
+        self.resources
+            .remove_stress_modifier("magicword_lock", self.processes.windows());
+        if let Some(win_id) = self
+            .processes
+            .windows()
+            .iter()
+            .find(|w| matches!(w.app, AppKind::MagicWord))
+            .map(|w| w.id)
+        {
+            self.dispatch(SystemCommand::CloseWindow(win_id));
+        }
+        self.system_log.push(format!(
+            "[SEC]  MagicWord encerrado (metodo: {method})."
+        ));
+        self.events.emit(KernelEvent::MagicWordDismissed {
+            method: method.to_string(),
+        });
     }
 
     pub fn record_game_score(&mut self, game_id: &str, score: u32, level: u32) {
@@ -958,6 +1015,23 @@ impl BigKernel {
                             .push(format!("[AUD]  Erro ao abrir '{path}': {err}"));
                     }
                 }
+                SystemCommand::TriggerMagicWord {
+                    immediate_lock,
+                    reason,
+                } => {
+                    self.magic_word_pending_immediate = immediate_lock;
+                    let id = self.processes.spawn(AppKind::MagicWord);
+                    self.events.emit(KernelEvent::AppOpened {
+                        window_id: id,
+                        app: AppKind::MagicWord,
+                    });
+                    if immediate_lock {
+                        self.activate_magic_word_lock(&reason);
+                    }
+                }
+                SystemCommand::DismissMagicWord { method } => {
+                    self.dismiss_magic_word(&method);
+                }
                 SystemCommand::RequestShutdown => {
                     self.system_log
                         .push("[SYS]  Solicitacao de desligamento recebida.".to_string());
@@ -992,6 +1066,19 @@ impl BigKernel {
                         .find(|w| w.id == id)
                         .map(|w| w.app.clone())
                     {
+                        if matches!(app, AppKind::MagicWord) && self.magic_word_lock_active {
+                            self.magic_word_close_attempts =
+                                self.magic_word_close_attempts.saturating_add(1);
+                            self.events.emit(KernelEvent::WindowCloseAttempted {
+                                window_id: id,
+                                app,
+                                allowed: false,
+                            });
+                            self.events.emit(KernelEvent::MagicWordCloseBlocked {
+                                attempt: self.magic_word_close_attempts,
+                            });
+                            continue;
+                        }
                         self.events.emit(KernelEvent::WindowCloseAttempted {
                             window_id: id,
                             app,

@@ -557,8 +557,8 @@ impl StartMenuState {
                             });
                     }
                     ProgramsThirdSubmenu::Utilities => {
-                        let t_w = 202.0;
-                        let t_h = 8.0 + row_h * 2.0;
+                        let t_w = 212.0;
+                        let t_h = 8.0 + row_h * 3.0;
                         let t_pos = Pos2::new(
                             sub_rect.right() - 2.0,
                             utils_row_y.min(desktop_rect.bottom() - t_h),
@@ -596,6 +596,18 @@ impl StartMenuState {
                                     kernel.dispatch(SystemCommand::OpenApp(
                                         AppKind::ResourceMonitor,
                                     ));
+                                    self.close();
+                                }
+                                ty += row_h;
+
+                                let r3 = Rect::from_min_size(
+                                    Pos2::new(t_rect.left() + 4.0, ty),
+                                    Vec2::new(t_w - 8.0, row_h),
+                                );
+                                if draw_menu_row(ui, r3, "!!", "MagicWord (Sec. Sim)", false, false)
+                                    .clicked()
+                                {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::MagicWord));
                                     self.close();
                                 }
                             });

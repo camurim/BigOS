@@ -316,6 +316,20 @@ fn apply_script_actions(
             ScriptAction::OpenDevChallenge(challenge_id) => {
                 kernel.open_dev_challenge(&challenge_id);
             }
+            ScriptAction::TriggerMagicWord {
+                immediate_lock,
+                reason,
+            } => {
+                kernel.dispatch(SystemCommand::TriggerMagicWord {
+                    immediate_lock,
+                    reason,
+                });
+            }
+            ScriptAction::DismissMagicWord => {
+                kernel.dispatch(SystemCommand::DismissMagicWord {
+                    method: "script".to_string(),
+                });
+            }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
             }

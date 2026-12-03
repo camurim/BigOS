@@ -20,6 +20,7 @@ Esta documentação cobre os três ambientes Lua do BigOS:
   - [2.8. BigMonitor 97 (Processos Narrativos e Estresse de Recursos)](#28-bigmonitor-97-processos-narrativos-e-estresse-de-recursos)
   - [2.9. BigAmp 97 (Controle de Música por Mods)](#29-bigamp-97-controle-de-música-por-mods)
   - [2.10. BigDev Studio (Desafios de Programação: BigFlow 97, BigBASIC, BigStudio RAD e BigASM)](#210-bigdev-studio-desafios-de-programação-bigflow-97-bigbasic-bigstudio-rad-e-bigasm)
+  - [2.11. MagicWord (Vírus Falso / Trava de Segurança 1993)](#211-magicword-vírus-falso--trava-de-segurança-1993)
 - [3. Catálogo Completo de Eventos do `EventBus`](#3-catálogo-completo-de-eventos-do-eventbus)
 - [4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)](#4-bigscript-arcade--runtime-de-minigames-bgame-game)
 - [5. BigAmp 97 — Chiptunes Programáveis `.bmusic` (`music.*`)](#5-bigamp-97--chiptunes-programáveis-bmusic-music)
@@ -74,6 +75,7 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | **BigMonitor 97** | `bigmonitor` | Memória (tempo real) | `bigos.spawn_process`, `bigos.kill_process`, `bigos.set_resource_stress`, `SystemOverloaded`, `ProcessKilled` |
 | **BigAmp 97** | `bigamp` | `/home/usuario/musicas/*.bmusic` | `bigos.play_music`, `bigos.stop_music`, `MusicStarted`, `MusicStopped`, `MusicCueTriggered`, formato `.bmusic` |
 | **BigDev Studio** | `bigdev` | `/sys/dev_progress.json` | `bigos.unlock_dev_tool`, `bigos.register_dev_challenge`, `bigos.open_dev_challenge`, `bigos.is_challenge_solved`, `DevChallengeSolved` |
+| **MagicWord (Sec. Sim)** | `magicword` | Assets embutidos (PNG/WAV) | `bigos.trigger_magic_word`, `bigos.dismiss_magic_word`, `MagicWordTriggered`, `MagicWordDismissed`, `MagicWordEasterEgg` |
 | **Painel de Controle** | `bigstyle` | `/sys/appearance.json` | `AppearanceChanged` |
 | **Assistente Big** | `big-assistant` | — | `bigos.big_say`, `BigSummoned`, `BigCommentRequested` |
 
@@ -451,6 +453,25 @@ bigos.open_dev_challenge("mod_decodificador_canal09")
 
 ---
 
+### 2.11. MagicWord (Vírus Falso / Trava de Segurança 1993)
+
+Réplica integrada da sequência *"Ah ah ah! Você não disse a palavra mágica!"* (terminal IRIX/NeXTSTEP + janela animada ping-pong com áudio `.wav` em loop, bloqueio do botão `X` com tremor/multiplicação de até 3 janelas e integração com o **BigMonitor 97** via processo `magicword_lock.exe`).
+
+- `bigos.trigger_magic_word(opcoes?)`: abre o **MagicWord**. Aceita uma string `reason` ou uma tabela `{ immediate = true/false, reason = "..." }` (se `immediate = true`, abre direto na tela animada bloqueada; se `false`, abre primeiro o terminal IRIX).
+- `bigos.dismiss_magic_word()`: desativa a trava, encerra o áudio, remove `magicword_lock.exe` e fecha a janela.
+
+> **Como o jogador encerra a trava**: digitando **`por favor`** ou **`please`**, pressionando **`Ctrl + Shift + Q`** (*Panic Button*), finalizando `magicword_lock.exe` no **BigMonitor 97**, ou via `bigos.dismiss_magic_word()`. Easter eggs suportados: **`F12`** (Modo Planilha Corporativa), **Konami Code** (Modo Disco com áudio acelerado), clique no nariz/óculos (*Deal With It*) e **`Ctrl + M`** (botão Mute).
+
+```lua
+bigos.on_event("FileAccessDenied", function(data)
+    if data.path == "/sys/.segredo" then
+        bigos.trigger_magic_word({ immediate = true, reason = "invasao_segredo" })
+    end
+end)
+```
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -537,6 +558,14 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `DevChallengeOpened` | `challenge_id`, `tool` (`"BigFlow"`, `"BigBASIC"`, `"BigRAD"`, `"BigASM"`) | Ao abrir o BigDev Studio ou alternar de desafio/ferramenta. |
 | `DevChallengeSolved` | `challenge_id`, `lines_used`, `cycles_used` | Ao validar com sucesso a sequência `expected_output` em qualquer modo. |
 | `DevChallengeFailed` | `challenge_id`, `reason` | Ao ocorrer erro de sintaxe, divergência de saída ou timeout de loop infinito. |
+
+### MagicWord (Vírus Falso / Trava de Segurança)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `MagicWordTriggered` | `reason` | Quando a trava animada + áudio em loop do MagicWord é ativada. |
+| `MagicWordCloseBlocked` | `attempt` (`number`) | Ao tentar fechar a janela travada pelo botão `X` ou `Esc` (dispara tremor e clonagem). |
+| `MagicWordEasterEgg` | `kind` (`"busted_f12"`, `"konami_disco"`, `"deal_with_it"`) | Ao acionar um dos easter eggs secretos do MagicWord. |
+| `MagicWordDismissed` | `method` (`"magic_word"`, `"panic_button"`, `"process_killed"`, `"script"`) | Ao encerrar a trava por qualquer um dos métodos suportados. |
 
 ---
 

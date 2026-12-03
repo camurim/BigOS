@@ -12,6 +12,7 @@ local sobrecarga_bww_resolvida = false
 local sinal_audio_decodificado = false
 local desafio_mod_lancado = false
 local desafio_mod_concluido = false
+local falhas_segredo = 0
 
 bigos.log("[MOD] eventos.lua ativo — monitorando BigMail, Terminal, BigDefender 97 e BigMonitor 97...")
 
@@ -325,5 +326,22 @@ bigos.on_event("DevChallengeSolved", function(data)
             "Uau! Voce resolveu o decodificador do Canal 09 no BigDev Studio e liberou 'chave_mestra_canal09.txt' nos downloads!",
             "Surpreso"
         )
+    end
+end)
+
+-- ============================================================================
+-- Pegadinha Narrativa MagicWord: 3 falhas em /sys/.segredo ativam o bloqueio!
+-- ============================================================================
+
+bigos.on_event("FileAccessDenied", function(data)
+    if data.path == "/sys/.segredo" then
+        falhas_segredo = falhas_segredo + 1
+        if falhas_segredo >= 3 then
+            falhas_segredo = 0
+            bigos.trigger_magic_word({
+                immediate = true,
+                reason = "invasao_sys_segredo"
+            })
+        end
     end
 end)

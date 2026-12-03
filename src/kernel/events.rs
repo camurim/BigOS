@@ -14,6 +14,13 @@ pub enum SystemCommand {
     OpenFileManagerAt(String),
     RunBgame(String),
     PlayMusic(String),
+    TriggerMagicWord {
+        immediate_lock: bool,
+        reason: String,
+    },
+    DismissMagicWord {
+        method: String,
+    },
     CloseWindow(WindowId),
     FocusWindow(WindowId),
     ToggleMinimizeWindow(WindowId),
@@ -204,6 +211,18 @@ pub enum KernelEvent {
     DevChallengeFailed {
         challenge_id: String,
         reason: String,
+    },
+    MagicWordTriggered {
+        reason: String,
+    },
+    MagicWordCloseBlocked {
+        attempt: u32,
+    },
+    MagicWordEasterEgg {
+        kind: String,
+    },
+    MagicWordDismissed {
+        method: String,
     },
     FactoryResetRequested,
 }

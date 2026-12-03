@@ -54,6 +54,11 @@ pub enum ScriptAction {
     UnlockDevTool(DevToolType),
     RegisterDevChallenge(DevChallenge),
     OpenDevChallenge(String),
+    TriggerMagicWord {
+        immediate_lock: bool,
+        reason: String,
+    },
+    DismissMagicWord,
     Log(String),
 }
 
@@ -497,6 +502,50 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.is_challenge_solved: {e}"))?;
         }
 
+        // bigos.trigger_magic_word(opcoes?) — string reason ou { immediate = true, reason = "..." }
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, arg: Option<mlua::Value>| {
+                    let (immediate_lock, reason) = match arg {
+                        Some(mlua::Value::String(s)) => {
+                            (true, s.to_str().map(|x| x.to_string()).unwrap_or_default())
+                        }
+                        Some(mlua::Value::Table(tbl)) => {
+                            let imm: bool = tbl.get("immediate").unwrap_or(true);
+                            let r: String = tbl
+                                .get("reason")
+                                .unwrap_or_else(|_| "script_lua".to_string());
+                            (imm, r)
+                        }
+                        _ => (true, "script_lua".to_string()),
+                    };
+                    acts.borrow_mut().push(ScriptAction::TriggerMagicWord {
+                        immediate_lock,
+                        reason,
+                    });
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.trigger_magic_word: {e}"))?;
+            bigos_table
+                .set("trigger_magic_word", f)
+                .map_err(|e| format!("Erro expondo bigos.trigger_magic_word: {e}"))?;
+        }
+
+        // bigos.dismiss_magic_word()
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, ()| {
+                    acts.borrow_mut().push(ScriptAction::DismissMagicWord);
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.dismiss_magic_word: {e}"))?;
+            bigos_table
+                .set("dismiss_magic_word", f)
+                .map_err(|e| format!("Erro expondo bigos.dismiss_magic_word: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -703,6 +752,10 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::DevChallengeOpened { .. } => "DevChallengeOpened",
         KernelEvent::DevChallengeSolved { .. } => "DevChallengeSolved",
         KernelEvent::DevChallengeFailed { .. } => "DevChallengeFailed",
+        KernelEvent::MagicWordTriggered { .. } => "MagicWordTriggered",
+        KernelEvent::MagicWordCloseBlocked { .. } => "MagicWordCloseBlocked",
+        KernelEvent::MagicWordEasterEgg { .. } => "MagicWordEasterEgg",
+        KernelEvent::MagicWordDismissed { .. } => "MagicWordDismissed",
         KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
 }
@@ -1204,6 +1257,18 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         } => {
             tbl.set("challenge_id", challenge_id.as_str())?;
             tbl.set("reason", reason.as_str())?;
+        }
+        KernelEvent::MagicWordTriggered { reason } => {
+            tbl.set("reason", reason.as_str())?;
+        }
+        KernelEvent::MagicWordCloseBlocked { attempt } => {
+            tbl.set("attempt", *attempt)?;
+        }
+        KernelEvent::MagicWordEasterEgg { kind } => {
+            tbl.set("kind", kind.as_str())?;
+        }
+        KernelEvent::MagicWordDismissed { method } => {
+            tbl.set("method", method.as_str())?;
         }
     }
 

@@ -18,6 +18,7 @@ pub enum AppKind {
     ResourceMonitor,
     MusicPlayer,
     BigDev,
+    MagicWord,
     Settings,
     Assistant,
     About,
@@ -52,6 +53,7 @@ impl AppKind {
             AppKind::ResourceMonitor => "BigMonitor 97 - Monitor de Recursos".to_string(),
             AppKind::MusicPlayer => "BigAmp 97 - Chiptune Player".to_string(),
             AppKind::BigDev => "BigDev Studio 97".to_string(),
+            AppKind::MagicWord => "System Security Interface — v4.0.5".to_string(),
             AppKind::Assistant => "Big - Assistente Virtual".to_string(),
             AppKind::About => "Sobre o BigOS".to_string(),
         }
@@ -73,6 +75,7 @@ impl AppKind {
             AppKind::ResourceMonitor => [560.0, 425.0],
             AppKind::MusicPlayer => [438.0, 420.0],
             AppKind::BigDev => [820.0, 520.0],
+            AppKind::MagicWord => [580.0, 440.0],
             AppKind::Assistant => [430.0, 380.0],
             AppKind::About => [390.0, 260.0],
         }
@@ -94,6 +97,7 @@ impl AppKind {
             AppKind::ResourceMonitor => "bigmonitor",
             AppKind::MusicPlayer => "bigamp",
             AppKind::BigDev => "bigdev",
+            AppKind::MagicWord => "magicword",
             AppKind::Assistant => "big-assistant",
             AppKind::About => "big-about",
         }
@@ -159,6 +163,7 @@ impl ProcessManager {
                 | AppKind::ResourceMonitor
                 | AppKind::MusicPlayer
                 | AppKind::BigDev
+                | AppKind::MagicWord
         ) {
             if let Some(existing_id) = self.windows.iter().find(|w| w.app == app).map(|w| w.id) {
                 self.restore_and_focus(existing_id);

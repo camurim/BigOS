@@ -8,6 +8,7 @@ pub mod dev_flow;
 pub mod dev_rad;
 pub mod file_manager;
 pub mod games;
+pub mod magic_word;
 pub mod mail_client;
 pub mod music_player;
 pub mod notepad;
@@ -27,6 +28,7 @@ use crate::apps::browser::BigoBrowserState;
 use crate::apps::file_manager::FileManagerState;
 use crate::apps::games::minesweeper::MinesweeperState;
 use crate::apps::games::snake::SnakeState;
+use crate::apps::magic_word::MagicWordState;
 use crate::apps::mail_client::MailClientState;
 use crate::apps::music_player::MusicPlayerState;
 use crate::apps::notepad::NotepadState;
@@ -55,6 +57,7 @@ pub struct AppRegistry {
     resource_monitors: HashMap<WindowId, ResourceMonitorState>,
     music_players: HashMap<WindowId, MusicPlayerState>,
     big_devs: HashMap<WindowId, BigDevState>,
+    magic_words: HashMap<WindowId, MagicWordState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -74,6 +77,7 @@ impl AppRegistry {
             self.resource_monitors.remove(id);
             self.music_players.remove(id);
             self.big_devs.remove(id);
+            self.magic_words.remove(id);
             self.settings.remove(id);
         }
     }
@@ -155,6 +159,10 @@ impl AppRegistry {
             AppKind::BigDev => {
                 let state = self.big_devs.entry(window_id).or_default();
                 state.show(ui, kernel);
+            }
+            AppKind::MagicWord => {
+                let state = self.magic_words.entry(window_id).or_default();
+                state.show(ui, is_focused, kernel);
             }
             AppKind::Assistant => {
                 assistant.show(ui, kernel);
