@@ -1,3 +1,8 @@
+[workspace]
+members = [".", "crates/bigstory-core", "crates/bigstory-cli", "crates/bigstory-studio"]
+default-members = ["."]
+resolver = "2"
+
 [package]
 name = "bigos"
 version = "0.1.0"
@@ -22,7 +27,7 @@ ureq = "3"
 rodio = { version = "0.20", default-features = false, features = ["wav"] }
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true

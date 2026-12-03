@@ -1,0 +1,21 @@
+[package]
+name = "bigstory-studio"
+version = "0.1.0"
+edition = "2024"
+description = "BigStory Studio — IDE desktop retro para auditar roteiros e gerar mods Lua do BigOS"
+license = "MIT"
+
+[[bin]]
+name = "bigstory-studio"
+path = "src/main.rs"
+
+[dependencies]
+bigstory-core = { path = "../bigstory-core" }
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "x11",
+    "wayland",
+] }
+egui = "0.31"
+serde_json = "1.0"

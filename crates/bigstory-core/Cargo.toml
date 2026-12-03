@@ -1,0 +1,12 @@
+[package]
+name = "bigstory-core"
+version = "0.1.0"
+edition = "2024"
+description = "Biblioteca central da ferramenta externa BigStory: manifesto do BigOS, critico de inconsistencias narrativas via Gemini e validador Lua 5.4"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
+ureq = "3"
