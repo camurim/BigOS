@@ -120,10 +120,11 @@ impl TutorialState {
 
         let target_rect = resolve_target_rect(step.highlight_target, &regions);
 
-        // 1. Overlay Spotlight Retrô (escurece o entorno e destaca o elemento com moldura tracejada pulsante)
+        // 1. Overlay Spotlight Retrô na camada Foreground (acima do desktop/janelas,
+        //    mas ESTRITAMENTE ABAIXO do card do tutorial em Order::Tooltip!)
         let t = ctx.input(|i| i.time);
         let overlay_painter = ctx.layer_painter(egui::LayerId::new(
-            Order::Tooltip,
+            Order::Foreground,
             Id::new("bigtour_spotlight_layer"),
         ));
         draw_spotlight_overlay(&overlay_painter, regions.screen_rect, target_rect, t);
@@ -473,7 +474,7 @@ fn build_bigtour_steps() -> Vec<TutorialStep> {
             title: "2/6 — Botao Iniciar & Barra de Tarefas".to_string(),
             big_dialogue: "Aqui embaixo fica o Botao Iniciar do BigOS. E por ele que voce abre programas, muda o tema em Configuracoes, reinicia a sessao ou pede socorro em Ajuda -> Tour pelo BigOS."
                 .to_string(),
-            pro_tip: "Dica: na aba Configuracoes voce encontra presets classicos (IRIX Indigo, Amiga Workbench, Terminal Fosforo) e Reset de Fabrica."
+            pro_tip: "Na aba Configuracoes voce encontra presets classicos (IRIX Indigo, Amiga Workbench, Terminal Fosforo) e Reset de Fabrica."
                 .to_string(),
             highlight_target: TutorialTarget::StartButton,
         },

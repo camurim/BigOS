@@ -522,7 +522,10 @@ impl eframe::App for BigOsApp {
         }
 
         // 8c. Tutorial Interativo de Primeira Execução (BigTour 97)
+        // Coordenadas espelhando exatamente o layout de `DesktopState` (icon_origin = right - 102, top + 18, step = 84px)
         let screen_rect = ctx.screen_rect();
+        let icon_x = desktop_rect.right() - 102.0;
+        let icon_y0 = desktop_rect.top() + 18.0;
         let regions = TutorialRegions {
             screen_rect,
             desktop_rect,
@@ -535,17 +538,20 @@ impl eframe::App for BigOsApp {
                 egui::Pos2::new(desktop_rect.right() - 250.0, desktop_rect.bottom() - 180.0),
                 desktop_rect.max,
             ),
-            desktop_icons_rect: egui::Rect::from_min_size(
-                egui::Pos2::new(desktop_rect.left() + 190.0, desktop_rect.top() + 14.0),
-                egui::Vec2::new(110.0, 320.0),
-            ),
+            // Slot 0: Terminal
             terminal_icon_rect: egui::Rect::from_min_size(
-                egui::Pos2::new(desktop_rect.left() + 190.0, desktop_rect.top() + 14.0),
-                egui::Vec2::new(96.0, 86.0),
+                egui::Pos2::new(icon_x, icon_y0),
+                egui::Vec2::new(84.0, 74.0),
             ),
+            // Slots 1 e 2: Arquivos + Notas.txt
+            desktop_icons_rect: egui::Rect::from_min_size(
+                egui::Pos2::new(icon_x, icon_y0 + 84.0),
+                egui::Vec2::new(84.0, 158.0),
+            ),
+            // Slots 3 e 4: BigMail + BBBS
             mail_bbs_rect: egui::Rect::from_min_size(
-                self.toolchest.pos,
-                egui::Vec2::new(166.0, 224.0),
+                egui::Pos2::new(icon_x, icon_y0 + 84.0 * 3.0),
+                egui::Vec2::new(84.0, 158.0),
             ),
         };
         self.tutorial
