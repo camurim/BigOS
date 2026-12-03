@@ -67,7 +67,8 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | :--- | :--- | :--- | :--- |
 | **Terminal (`bigsh`)** | `bigsh` | — | `CommandExecuted`, `FileUnlocked`, `logs` |
 | **Explorador / Bloco de Notas** | `bigfm` / `bignote` | Todo o VFS | `FileRead`, `FileWritten`, `FileDeleted`, `bigos.open_file` |
-| **BigMail** | `bigmail` | `/sys/mail_db.json` | `bigos.send_email`, `bigos.schedule_email`, `EmailRead`, `EmailReplied`, `AttachmentExtracted` |
+| **BigMail** | `bigmail` | `/sys/mail_db.json` | `bigos.send_email`, `bigos.schedule_email`, `EmailRead`, `EmailReplied`, `CustomEmailSent`, `AttachmentExtracted`, anexos do VFS em composição/resposta |
+| **Minhas Demandas (Quadro de Tarefas)** | `bigtasks` | `/sys/work_orders.json` | Gestão de demandas de trabalho (`Active`/`Submitted`/`Completed`/`Rejected`) integradas ao envio de anexos do VFS no BigMail |
 | **BBBS (14400 bps)** | `bbbs` | `/sys/installed_apps.json` | `bigos.add_bbs_file`, `BbsConnected`, `FileDownloaded`, `AppInstalled` |
 | **BigoBrowser 1.0 (`bww://`)** | `bigobrowser` | `/sys/installed_apps.json` | `bigos.register_bww_page`, `WebPageVisited`, `BwwFormSubmitted`, `ExternalDownloadBlocked` |
 | **Jogos & BigArcade** | `big_mines`, `big_snake`, `bigarcade` | `/sys/games_save.json` | `bigos.get_game_high_score`, `bigos.is_game_milestone_done`, `GameMilestoneReached`, API `game.*` |

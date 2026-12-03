@@ -237,6 +237,42 @@ impl MailDatabase {
                 ],
             },
             EmailMessage {
+                id: "supervisor_job_01".to_string(),
+                sender_name: "Supervisor Carlos (TI)".to_string(),
+                sender_address: crate::kernel::work_orders::DEMO_SUPERVISOR_EMAIL.to_string(),
+                subject: "[DEMANDA] Revisar /docs/relatorio_pendente.txt ainda hoje".to_string(),
+                timestamp: "14/10/1997 09:50".to_string(),
+                body: "Ola,\n\n\
+                       Preciso de uma mao rapida antes das 18h.\n\
+                       Deixei o rascunho em /docs/relatorio_pendente.txt no seu VFS.\n\n\
+                       Por favor:\n\
+                       1. Abra /docs/relatorio_pendente.txt (Bloco de Notas ou Terminal).\n\
+                       2. Preencha seu parecer tecnico e assine no final.\n\
+                       3. Salve e responda este e-mail com o arquivo anexado.\n\n\
+                       Voce pode acompanhar esta e outras tarefas no Quadro de Demandas.\n\n\
+                       Obrigado,\n\
+                       Carlos - Supervisao de TI"
+                    .to_string(),
+                read: false,
+                starred: false,
+                folder: MailFolder::Inbox,
+                attachments: vec![],
+                reply_options: vec![
+                    ReplyChoice {
+                        choice_id: "sup_job01_formal".to_string(),
+                        tone: "Profissional".to_string(),
+                        label: "Enviar relatorio revisado conforme solicitado".to_string(),
+                        reply_body: "Ola Carlos,\n\nSegue em anexo o arquivo relatorio_pendente.txt revisado e assinado.\n\nAtenciosamente,\nUsuario".to_string(),
+                    },
+                    ReplyChoice {
+                        choice_id: "sup_job01_rapido".to_string(),
+                        tone: "Direto".to_string(),
+                        label: "Responder de forma curta com o anexo".to_string(),
+                        reply_body: "Feito, Carlos. Relatorio editado e anexado aqui. Qualquer coisa chama.".to_string(),
+                    },
+                ],
+            },
+            EmailMessage {
                 id: "big_aviso_01".to_string(),
                 sender_name: "Big (Assistente Nativo)".to_string(),
                 sender_address: "big@localhost.bigos".to_string(),
@@ -307,7 +343,18 @@ impl MailDatabase {
         id
     }
 
+    #[allow(dead_code)]
     pub fn push_sent(&mut self, to_address: &str, subject: &str, body: &str) -> String {
+        self.push_sent_with_attachments(to_address, subject, body, vec![])
+    }
+
+    pub fn push_sent_with_attachments(
+        &mut self,
+        to_address: &str,
+        subject: &str,
+        body: &str,
+        attachments: Vec<EmailAttachment>,
+    ) -> String {
         let id = format!("sent_{}", self.next_seq);
         self.next_seq += 1;
         self.messages.insert(
@@ -322,7 +369,7 @@ impl MailDatabase {
                 read: true,
                 starred: false,
                 folder: MailFolder::Sent,
-                attachments: vec![],
+                attachments,
                 reply_options: vec![],
             },
         );
@@ -337,14 +384,14 @@ mod tests {
     #[test]
     fn mail_database_seeds_and_roundtrips_json() {
         let mut db = MailDatabase::default_seeded();
-        assert_eq!(db.messages.len(), 4);
-        assert_eq!(db.total_unread_inbox(), 2);
+        assert_eq!(db.messages.len(), 5);
+        assert_eq!(db.total_unread_inbox(), 3);
         assert_eq!(db.unread_in_folder(MailFolder::Spam), 1);
 
         db.push_sent("rh@bigodecorp.intranet", "Re: Teste", "Ola!");
         let json = db.to_json().unwrap();
         let restored = MailDatabase::from_json(&json).unwrap();
         assert_eq!(db, restored);
-        assert_eq!(restored.messages.len(), 5);
+        assert_eq!(restored.messages.len(), 6);
     }
 }

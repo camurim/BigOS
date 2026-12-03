@@ -24,6 +24,7 @@ enum ActiveSubmenu {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProgramsThirdSubmenu {
     None,
+    Office,
     Comms,
     Games,
     Utilities,
@@ -287,17 +288,18 @@ impl StartMenuState {
         match self.active_submenu {
             ActiveSubmenu::Programs => {
                 let sub_w = 204.0;
-                let sub_h = 8.0 + row_h * 9.0;
+                let sub_h = 8.0 + row_h * 10.0;
                 let sub_pos = Pos2::new(
                     menu_rect.right() - 2.0,
                     programs_row_y.min(desktop_rect.bottom() - sub_h),
                 );
                 let sub_rect = Rect::from_min_size(sub_pos, Vec2::new(sub_w, sub_h));
                 submenu_rect_drawn = Some(sub_rect);
-                let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
-                let mut games_row_y = sub_rect.top() + 4.0 + row_h * 6.0;
-                let mut utils_row_y = sub_rect.top() + 4.0 + row_h * 7.0;
-                let mut dev_row_y = sub_rect.top() + 4.0 + row_h * 8.0;
+                let mut office_row_y = sub_rect.top() + 4.0 + row_h * 5.0;
+                let mut comms_row_y = sub_rect.top() + 4.0 + row_h * 6.0;
+                let mut games_row_y = sub_rect.top() + 4.0 + row_h * 7.0;
+                let mut utils_row_y = sub_rect.top() + 4.0 + row_h * 8.0;
+                let mut dev_row_y = sub_rect.top() + 4.0 + row_h * 9.0;
 
                 Area::new(Id::new("bigos_start_submenu_programs"))
                     .order(Order::Foreground)
@@ -380,6 +382,24 @@ impl StartMenuState {
                         }
                         y += row_h;
 
+                        office_row_y = y;
+                        let r_office = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, y),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        let resp_office = draw_menu_row(
+                            ui,
+                            r_office,
+                            "[T]",
+                            "Escritorio",
+                            true,
+                            self.third_submenu == ProgramsThirdSubmenu::Office,
+                        );
+                        if resp_office.hovered() || resp_office.clicked() {
+                            self.third_submenu = ProgramsThirdSubmenu::Office;
+                        }
+                        y += row_h;
+
                         comms_row_y = y;
                         let r5 = Rect::from_min_size(
                             Pos2::new(sub_rect.left() + 4.0, y),
@@ -453,6 +473,34 @@ impl StartMenuState {
                     });
 
                 match self.third_submenu {
+                    ProgramsThirdSubmenu::Office => {
+                        let t_w = 196.0;
+                        let t_h = 8.0 + row_h;
+                        let t_pos = Pos2::new(
+                            sub_rect.right() - 2.0,
+                            office_row_y.min(desktop_rect.bottom() - t_h),
+                        );
+                        let t_rect = Rect::from_min_size(t_pos, Vec2::new(t_w, t_h));
+                        third_submenu_rect = Some(t_rect);
+
+                        Area::new(Id::new("bigos_start_submenu_office"))
+                            .order(Order::Foreground)
+                            .fixed_pos(t_pos)
+                            .show(ctx, |ui| {
+                                ui.allocate_rect(t_rect, Sense::hover());
+                                draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
+
+                                let r1 = Rect::from_min_size(
+                                    Pos2::new(t_rect.left() + 4.0, t_rect.top() + 4.0),
+                                    Vec2::new(t_w - 8.0, row_h),
+                                );
+                                if draw_menu_row(ui, r1, "[V]", "Demandas", false, false).clicked()
+                                {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::WorkOrders));
+                                    self.close();
+                                }
+                            });
+                    }
                     ProgramsThirdSubmenu::Comms => {
                         let browser_installed = kernel.installed_apps.is_installed("bigobrowser");
                         let rows = if browser_installed { 2.0 } else { 1.0 };

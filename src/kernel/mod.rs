@@ -12,6 +12,7 @@ pub mod process;
 pub mod resources;
 pub mod scripting;
 pub mod vfs;
+pub mod work_orders;
 
 use antivirus::{AntivirusDatabase, ThreatDefinition, AV_DEFS_VFS_PATH, QUARANTINE_VFS_DIR};
 use audio::ChiptuneEngine;
@@ -23,10 +24,11 @@ use bww::{BwwPage, BwwRegistry};
 use config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, USER_PREFS_VFS_PATH};
 use dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType, DEV_PROGRESS_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
-use mail::{EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
+use mail::{EmailAttachment, EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
 use process::{AppKind, ProcessManager, WindowId};
 use resources::{KillProcessOutcome, LoadTransition, SystemResources};
 use vfs::{VfsError, VirtualFileSystem};
+use work_orders::{WorkOrdersDatabase, WORK_ORDERS_VFS_PATH};
 
 const IDLE_TICK_INTERVAL_SECS: f64 = 30.0;
 
@@ -40,6 +42,7 @@ pub struct BigKernel {
     pub appearance: SystemAppearance,
     pub user_prefs: UserPrefs,
     pub mail: MailDatabase,
+    pub work_orders: WorkOrdersDatabase,
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
     pub antivirus: AntivirusDatabase,
@@ -83,6 +86,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| MailDatabase::from_json(&json).ok())
             .unwrap_or_default();
+        let work_orders = vfs
+            .read_file(WORK_ORDERS_VFS_PATH)
+            .ok()
+            .and_then(|json| WorkOrdersDatabase::from_json(&json).ok())
+            .unwrap_or_default();
         let installed_apps = vfs
             .read_file(INSTALLED_APPS_VFS_PATH)
             .ok()
@@ -111,6 +119,7 @@ impl BigKernel {
             appearance,
             user_prefs,
             mail,
+            work_orders,
             installed_apps,
             games_save,
             antivirus,
@@ -154,6 +163,33 @@ impl BigKernel {
         if let Ok(json) = self.mail.to_json() {
             let _ = self.vfs.write_system_file(MAIL_DB_VFS_PATH, &json);
         }
+    }
+
+    /// Persiste as demandas de trabalho atuais em `/sys/work_orders.json` no VFS.
+    pub fn save_work_orders(&mut self) {
+        if let Ok(json) = self.work_orders.to_json() {
+            let _ = self.vfs.write_system_file(WORK_ORDERS_VFS_PATH, &json);
+        }
+    }
+
+    /// Atualiza demandas ativas correspondentes ao destinatário e anexos de um e-mail enviado.
+    pub fn record_work_order_submission(
+        &mut self,
+        to_email: &str,
+        attachments: &[EmailAttachment],
+    ) -> Vec<String> {
+        let updated = self
+            .work_orders
+            .record_email_submission(to_email, attachments);
+        if !updated.is_empty() {
+            self.save_work_orders();
+            for id in &updated {
+                self.system_log.push(format!(
+                    "[TASK] Demanda '{id}' marcada como ENVIADA (anexo encaminhado para {to_email})."
+                ));
+            }
+        }
+        updated
     }
 
     /// Persiste `/sys/user_prefs.json` no VFS.

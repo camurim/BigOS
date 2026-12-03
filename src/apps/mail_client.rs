@@ -6,8 +6,25 @@ use egui::{
 use crate::kernel::config::SystemAppearance;
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::mail::{EmailAttachment, MailFolder, ReplyChoice};
+use crate::kernel::process::AppKind;
+use crate::kernel::vfs::VirtualFileSystem;
 use crate::kernel::BigKernel;
 use crate::ui::theme::{active_appearance, draw_bevel_rect, retro_button, retro_titlebar_button};
+
+/// Destino onde um arquivo selecionado no seletor do VFS será anexado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AttachmentTarget {
+    Composer,
+    ReplyModal,
+}
+
+/// Estado do seletor de arquivos retrô do VFS para anexar em e-mails.
+struct VfsFilePickerModal {
+    target: AttachmentTarget,
+    current_dir: String,
+    selected_file: Option<String>,
+    error_msg: Option<String>,
+}
 
 /// Estado do modal de resposta narrativa com escolhas de tom.
 struct NarrativeReplyModal {
@@ -16,6 +33,7 @@ struct NarrativeReplyModal {
     subject: String,
     choices: Vec<ReplyChoice>,
     selected_idx: usize,
+    attachments: Vec<String>,
 }
 
 /// Estado do aplicativo nativo BigMail (estilo Eudora / Netscape Mail / IRIX MediaMail).
@@ -26,7 +44,9 @@ pub struct MailClientState {
     compose_to: String,
     compose_subject: String,
     compose_body: String,
+    compose_attachments: Vec<String>,
     reply_modal: Option<NarrativeReplyModal>,
+    vfs_picker: Option<VfsFilePickerModal>,
     dialup_timer: f32,
     status_line: String,
 }
@@ -40,7 +60,9 @@ impl Default for MailClientState {
             compose_to: String::new(),
             compose_subject: String::new(),
             compose_body: String::new(),
+            compose_attachments: Vec::new(),
             reply_modal: None,
+            vfs_picker: None,
             dialup_timer: 0.0,
             status_line: "Pronto — conectado via BigNet POP3".to_string(),
         }
@@ -94,6 +116,7 @@ impl MailClientState {
                 self.compose_to.clear();
                 self.compose_subject.clear();
                 self.compose_body.clear();
+                self.compose_attachments.clear();
                 self.status_line = "Redigindo nova mensagem livre...".to_string();
             }
             if retro_button(ui, "Responder", Vec2::new(84.0, 22.0), false).clicked() {
@@ -115,6 +138,16 @@ impl MailClientState {
             }
             if retro_button(ui, "Mover para Spam", Vec2::new(124.0, 22.0), false).clicked() {
                 trigger_spam = true;
+            }
+            let active_orders = kernel.work_orders.active_count();
+            let tasks_label = if active_orders > 0 {
+                format!("Demandas ({active_orders})")
+            } else {
+                "Demandas".to_string()
+            };
+            if retro_button(ui, &tasks_label, Vec2::new(104.0, 22.0), false).clicked() {
+                kernel.dispatch(SystemCommand::OpenApp(AppKind::WorkOrders));
+                self.status_line = "Abrindo Quadro de Tarefas / Minhas Demandas...".to_string();
             }
         });
 
@@ -138,10 +171,12 @@ impl MailClientState {
                         },
                         choices: msg.reply_options,
                         selected_idx: 0,
+                        attachments: Vec::new(),
                     });
                 } else {
                     self.composing = true;
                     self.compose_to = msg.sender_address;
+                    self.compose_attachments.clear();
                     self.compose_subject = if msg.subject.starts_with("Re:") {
                         msg.subject
                     } else {
@@ -428,7 +463,7 @@ impl MailClientState {
         read_ui.set_clip_rect(read_inner);
 
         if self.composing {
-            self.show_composer(&mut read_ui, kernel, surface_dark);
+            self.show_composer(&mut read_ui, kernel, surface, surface_dark, text_dark, text_muted);
         } else {
             self.show_reader(&mut read_ui, kernel, surface, text_dark, text_muted);
         }
@@ -439,9 +474,20 @@ impl MailClientState {
 
         // 4. Modal de Resposta Narrativa Retrô (quando ativo)
         self.show_narrative_reply_modal(ui.ctx(), kernel);
+
+        // 5. Modal Seletor de Arquivos do VFS (renderizado acima dos demais modais)
+        self.show_vfs_picker_modal(ui.ctx(), kernel);
     }
 
-    fn show_composer(&mut self, ui: &mut Ui, kernel: &mut BigKernel, border_col: Color32) {
+    fn show_composer(
+        &mut self,
+        ui: &mut Ui,
+        kernel: &mut BigKernel,
+        surface: Color32,
+        border_col: Color32,
+        text_dark: Color32,
+        text_muted: Color32,
+    ) {
         ui.horizontal(|ui| {
             ui.label("Para:   ");
             ui.add_sized(
@@ -459,7 +505,12 @@ impl MailClientState {
         });
         ui.add_space(4.0);
 
-        let body_h = (ui.available_height() - 32.0).max(50.0);
+        let attach_reserve = if self.compose_attachments.is_empty() {
+            34.0
+        } else {
+            58.0
+        };
+        let body_h = (ui.available_height() - attach_reserve - 34.0).max(42.0);
         Frame::NONE
             .stroke(Stroke::new(1.0_f32, border_col))
             .corner_radius(CornerRadius::ZERO)
@@ -478,6 +529,24 @@ impl MailClientState {
             });
 
         ui.add_space(4.0);
+        let open_picker = show_attachments_section(
+            ui,
+            &mut self.compose_attachments,
+            surface,
+            border_col,
+            text_dark,
+            text_muted,
+        );
+        if open_picker {
+            self.vfs_picker = Some(VfsFilePickerModal {
+                target: AttachmentTarget::Composer,
+                current_dir: "/docs".to_string(),
+                selected_file: None,
+                error_msg: None,
+            });
+        }
+
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
             if retro_button(ui, "Enviar", Vec2::new(76.0, 22.0), false).clicked() {
                 let to = if self.compose_to.trim().is_empty() {
@@ -491,20 +560,36 @@ impl MailClientState {
                     self.compose_subject.trim().to_string()
                 };
                 let body = self.compose_body.clone();
-                let new_id = kernel.mail.push_sent(&to, &subj, &body);
+                let attachments = collect_vfs_attachments(kernel, &self.compose_attachments);
+                let att_count = attachments.len();
+                let new_id = kernel
+                    .mail
+                    .push_sent_with_attachments(&to, &subj, &body, attachments.clone());
                 kernel.save_mail_db();
+                let submitted_orders = kernel.record_work_order_submission(&to, &attachments);
                 kernel.emit(KernelEvent::CustomEmailSent {
                     to: to.clone(),
                     subject: subj,
                     body,
                 });
                 self.composing = false;
+                self.compose_attachments.clear();
                 self.active_folder = MailFolder::Sent;
                 self.selected_id = Some(new_id);
-                self.status_line = format!("Mensagem enviada para {to} (salva em Enviados).");
+                self.status_line = if !submitted_orders.is_empty() {
+                    format!(
+                        "Mensagem enviada para {to} com {att_count} anexo(s) — demanda(s) {} marcada(s) como ENVIADA!",
+                        submitted_orders.join(", ")
+                    )
+                } else if att_count > 0 {
+                    format!("Mensagem enviada para {to} com {att_count} anexo(s) do VFS.")
+                } else {
+                    format!("Mensagem enviada para {to} (salva em Enviados).")
+                };
             }
             if retro_button(ui, "Cancelar", Vec2::new(78.0, 22.0), false).clicked() {
                 self.composing = false;
+                self.compose_attachments.clear();
                 self.status_line = "Rascunho descartado.".to_string();
             }
         });
@@ -617,6 +702,7 @@ impl MailClientState {
                             },
                             choices: msg.reply_options.clone(),
                             selected_idx: 0,
+                            attachments: Vec::new(),
                         });
                     }
                 }
@@ -624,11 +710,12 @@ impl MailClientState {
     }
 
     fn show_narrative_reply_modal(&mut self, ctx: &egui::Context, kernel: &mut BigKernel) {
+        let picker_open = self.vfs_picker.is_some();
         let Some(modal) = self.reply_modal.as_mut() else {
             return;
         };
 
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        if !picker_open && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.reply_modal = None;
             return;
         }
@@ -636,6 +723,7 @@ impl MailClientState {
         let screen = ctx.screen_rect();
         let app = active_appearance(ctx);
         let surface = SystemAppearance::color(app.surface);
+        let surface_dark = SystemAppearance::color(app.surface_dark);
         let input_bg = SystemAppearance::color(app.input_bg);
         let title_active = SystemAppearance::color(app.title_active);
         let text_dark = SystemAppearance::color(app.text_dark);
@@ -655,14 +743,15 @@ impl MailClientState {
                 );
             });
 
-        let size = Vec2::new(490.0, 310.0);
+        let size = Vec2::new(510.0, 395.0);
         let pos = Pos2::new(
             (screen.center().x - size.x * 0.5).max(8.0),
             (screen.center().y - size.y * 0.5).max(8.0),
         );
 
         let mut close_modal = false;
-        let mut send_choice: Option<(String, String, String, ReplyChoice)> = None;
+        let mut open_picker = false;
+        let mut send_choice: Option<(String, String, String, ReplyChoice, Vec<String>)> = None;
 
         Area::new(Id::new("bigmail_reply_modal"))
             .order(Order::Tooltip)
@@ -681,7 +770,7 @@ impl MailClientState {
                 ui.painter().text(
                     Pos2::new(title_rect.left() + 8.0, title_rect.center().y),
                     Align2::LEFT_CENTER,
-                    format!("BigMail - Responder ({})", modal.subject),
+                    format!("BigMail - Responder ({})", truncate(&modal.subject, 44)),
                     FontId::new(12.0, FontFamily::Monospace),
                     text_light,
                 );
@@ -756,15 +845,17 @@ impl MailClientState {
                     }
                 }
 
-                body_ui.add_space(8.0);
+                body_ui.add_space(6.0);
                 body_ui.label(
                     RichText::new("Pre-visualizacao da mensagem:")
                         .small()
                         .color(text_muted),
                 );
-                let prev_h = body_ui.available_height().max(54.0);
-                let (prev_rect, _) = body_ui
-                    .allocate_exact_size(Vec2::new(body_ui.available_width(), prev_h), Sense::hover());
+                let prev_h = 72.0;
+                let (prev_rect, _) = body_ui.allocate_exact_size(
+                    Vec2::new(body_ui.available_width(), prev_h),
+                    Sense::hover(),
+                );
                 draw_bevel_rect(body_ui.painter(), prev_rect, input_bg, false, true);
                 let prev_inner = prev_rect.shrink(6.0);
                 let mut prev_ui = body_ui.new_child(
@@ -775,6 +866,18 @@ impl MailClientState {
                 prev_ui.set_clip_rect(prev_inner);
                 if let Some(choice) = modal.choices.get(modal.selected_idx) {
                     prev_ui.label(RichText::new(&choice.reply_body).monospace().color(text_dark));
+                }
+
+                body_ui.add_space(6.0);
+                if show_attachments_section(
+                    &mut body_ui,
+                    &mut modal.attachments,
+                    surface,
+                    surface_dark,
+                    text_dark,
+                    text_muted,
+                ) {
+                    open_picker = true;
                 }
 
                 // Botões Enviar / Cancelar
@@ -797,25 +900,306 @@ impl MailClientState {
                             modal.to_address.clone(),
                             modal.subject.clone(),
                             choice,
+                            modal.attachments.clone(),
                         ));
                     }
                     close_modal = true;
                 }
             });
 
-        if let Some((email_id, to, subj, choice)) = send_choice {
-            kernel.mail.push_sent(&to, &subj, &choice.reply_body);
+        if open_picker {
+            self.vfs_picker = Some(VfsFilePickerModal {
+                target: AttachmentTarget::ReplyModal,
+                current_dir: "/docs".to_string(),
+                selected_file: None,
+                error_msg: None,
+            });
+        }
+
+        if let Some((email_id, to, subj, choice, att_paths)) = send_choice {
+            let attachments = collect_vfs_attachments(kernel, &att_paths);
+            let att_count = attachments.len();
+            kernel.mail.push_sent_with_attachments(
+                &to,
+                &subj,
+                &choice.reply_body,
+                attachments.clone(),
+            );
             kernel.save_mail_db();
+            let submitted_orders = kernel.record_work_order_submission(&to, &attachments);
             kernel.emit(KernelEvent::EmailReplied {
                 id: email_id,
                 choice_id: choice.choice_id,
                 tone: choice.tone,
             });
-            self.status_line = format!("Resposta enviada para {to} (salva em Enviados).");
+            self.status_line = if !submitted_orders.is_empty() {
+                format!(
+                    "Resposta enviada para {to} com {att_count} anexo(s) — demanda(s) {} marcada(s) como ENVIADA!",
+                    submitted_orders.join(", ")
+                )
+            } else if att_count > 0 {
+                format!("Resposta enviada para {to} com {att_count} anexo(s) do VFS.")
+            } else {
+                format!("Resposta enviada para {to} (salva em Enviados).")
+            };
         }
 
         if close_modal {
             self.reply_modal = None;
+        }
+    }
+
+    fn show_vfs_picker_modal(&mut self, ctx: &egui::Context, kernel: &BigKernel) {
+        let Some(mut picker) = self.vfs_picker.take() else {
+            return;
+        };
+
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            return;
+        }
+
+        let screen = ctx.screen_rect();
+        let app = active_appearance(ctx);
+        let surface = SystemAppearance::color(app.surface);
+        let input_bg = SystemAppearance::color(app.input_bg);
+        let title_active = SystemAppearance::color(app.title_active);
+        let text_dark = SystemAppearance::color(app.text_dark);
+        let text_light = SystemAppearance::color(app.text_light);
+        let text_muted = SystemAppearance::color(app.text_muted);
+
+        let size = Vec2::new(450.0, 340.0);
+        let pos = Pos2::new(
+            (screen.center().x - size.x * 0.5 + 18.0).max(8.0),
+            (screen.center().y - size.y * 0.5 + 18.0).max(8.0),
+        );
+
+        let mut close_picker = false;
+        let mut confirm_attach: Option<String> = None;
+
+        Area::new(Id::new("bigmail_vfs_picker_modal"))
+            .order(Order::Tooltip)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                let rect = Rect::from_min_size(pos, size);
+                ui.allocate_rect(rect, Sense::hover());
+                draw_bevel_rect(ui.painter(), rect, surface, true, true);
+
+                // Barra de título
+                let title_rect = Rect::from_min_size(
+                    Pos2::new(rect.left() + 4.0, rect.top() + 4.0),
+                    Vec2::new(size.x - 8.0, 24.0),
+                );
+                draw_bevel_rect(ui.painter(), title_rect, title_active, true, false);
+                ui.painter().text(
+                    Pos2::new(title_rect.left() + 8.0, title_rect.center().y),
+                    Align2::LEFT_CENTER,
+                    "BigMail - Anexar Arquivo do VFS",
+                    FontId::new(12.0, FontFamily::Monospace),
+                    text_light,
+                );
+
+                let close_rect = Rect::from_min_size(
+                    Pos2::new(title_rect.right() - 21.0, title_rect.top() + 3.0),
+                    Vec2::new(18.0, 18.0),
+                );
+                let painter = ui.painter().clone();
+                if retro_titlebar_button(&painter, ui, close_rect, "X").clicked() {
+                    close_picker = true;
+                }
+
+                let inner = Rect::from_min_max(
+                    Pos2::new(rect.left() + 10.0, title_rect.bottom() + 8.0),
+                    Pos2::new(rect.right() - 10.0, rect.bottom() - 40.0),
+                );
+                let mut body_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(inner)
+                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                );
+                body_ui.set_clip_rect(inner);
+
+                // Atalhos rápidos de diretórios do VFS
+                body_ui.horizontal_wrapped(|ui| {
+                    let shortcuts = [
+                        ("Home", "/home/usuario"),
+                        ("Downloads", "/home/usuario/downloads"),
+                        ("Docs", "/docs"),
+                        ("/", "/"),
+                    ];
+                    for (label, path) in shortcuts {
+                        if retro_button(
+                            ui,
+                            label,
+                            Vec2::new(72.0, 20.0),
+                            picker.current_dir == path,
+                        )
+                        .clicked()
+                        {
+                            picker.current_dir = path.to_string();
+                            picker.selected_file = None;
+                            picker.error_msg = None;
+                        }
+                    }
+                    if retro_button(ui, ".. Subir", Vec2::new(70.0, 20.0), false).clicked() {
+                        picker.current_dir =
+                            VirtualFileSystem::normalize_path(&picker.current_dir, "..");
+                        picker.selected_file = None;
+                        picker.error_msg = None;
+                    }
+                });
+
+                body_ui.add_space(4.0);
+                body_ui.label(
+                    RichText::new(format!("Diretorio: {}", picker.current_dir))
+                        .small()
+                        .monospace()
+                        .color(text_muted),
+                );
+                body_ui.add_space(4.0);
+
+                // Lista de arquivos e pastas no diretório atual
+                let list_h = (body_ui.available_height() - 22.0).max(120.0);
+                let (list_rect, _) = body_ui.allocate_exact_size(
+                    Vec2::new(body_ui.available_width(), list_h),
+                    Sense::hover(),
+                );
+                draw_bevel_rect(body_ui.painter(), list_rect, input_bg, false, true);
+                let list_inner = list_rect.shrink(4.0);
+                let mut list_ui = body_ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(list_inner)
+                        .layout(egui::Layout::top_down(egui::Align::LEFT)),
+                );
+                list_ui.set_clip_rect(list_inner);
+
+                ScrollArea::vertical()
+                    .id_salt(("bigmail_vfs_picker_scroll", &picker.current_dir))
+                    .auto_shrink([false, false])
+                    .show(&mut list_ui, |ui| {
+                        match kernel.vfs.list_dir(&picker.current_dir, false) {
+                            Ok(entries) => {
+                                if entries.is_empty() {
+                                    ui.label(
+                                        RichText::new("(Diretorio vazio)")
+                                            .small()
+                                            .monospace()
+                                            .color(text_muted),
+                                    );
+                                }
+                                for entry in entries {
+                                    let is_selected =
+                                        picker.selected_file.as_deref() == Some(&entry.path);
+                                    let row_size = Vec2::new(ui.available_width(), 20.0);
+                                    let (r, resp) = ui.allocate_exact_size(row_size, Sense::click());
+                                    if is_selected {
+                                        ui.painter().rect_filled(
+                                            r,
+                                            CornerRadius::ZERO,
+                                            title_active,
+                                        );
+                                    }
+                                    let label = if entry.is_dir {
+                                        format!("[DIR]  {}/", entry.name)
+                                    } else {
+                                        format!("[ARQ]  {} ({} bytes)", entry.name, entry.size)
+                                    };
+                                    let fg = if is_selected { text_light } else { text_dark };
+                                    ui.painter().text(
+                                        Pos2::new(r.left() + 6.0, r.center().y),
+                                        Align2::LEFT_CENTER,
+                                        label,
+                                        FontId::new(11.5, FontFamily::Monospace),
+                                        fg,
+                                    );
+                                    if resp.clicked() {
+                                        picker.error_msg = None;
+                                        if entry.is_dir {
+                                            picker.current_dir = entry.path;
+                                            picker.selected_file = None;
+                                        } else {
+                                            picker.selected_file = Some(entry.path);
+                                        }
+                                    } else if resp.double_clicked() && !entry.is_dir {
+                                        confirm_attach = Some(entry.path);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                ui.label(
+                                    RichText::new(format!("Erro ao listar VFS: {err}"))
+                                        .small()
+                                        .monospace()
+                                        .color(Color32::from_rgb(180, 40, 40)),
+                                );
+                            }
+                        }
+                    });
+
+                if let Some(err) = &picker.error_msg {
+                    body_ui.add_space(2.0);
+                    body_ui.label(
+                        RichText::new(err)
+                            .small()
+                            .monospace()
+                            .color(Color32::from_rgb(180, 40, 40)),
+                    );
+                } else if let Some(sel) = &picker.selected_file {
+                    body_ui.add_space(2.0);
+                    body_ui.label(
+                        RichText::new(format!("Selecionado: {sel}"))
+                            .small()
+                            .monospace()
+                            .color(text_dark),
+                    );
+                }
+
+                // Rodapé com botões Anexar / Cancelar
+                let btn_area = Rect::from_min_max(
+                    Pos2::new(rect.left() + 10.0, rect.bottom() - 34.0),
+                    Pos2::new(rect.right() - 10.0, rect.bottom() - 8.0),
+                );
+                let mut btn_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(btn_area)
+                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                );
+                if retro_button(&mut btn_ui, "Cancelar", Vec2::new(82.0, 22.0), false).clicked() {
+                    close_picker = true;
+                }
+                if retro_button(&mut btn_ui, "Anexar", Vec2::new(82.0, 22.0), false).clicked() {
+                    if let Some(path) = picker.selected_file.clone() {
+                        confirm_attach = Some(path);
+                    } else {
+                        picker.error_msg = Some("Selecione um arquivo antes de anexar.".to_string());
+                    }
+                }
+            });
+
+        if let Some(path) = confirm_attach {
+            match kernel.vfs.read_file(&path) {
+                Ok(_) => {
+                    let target_list = match picker.target {
+                        AttachmentTarget::Composer => Some(&mut self.compose_attachments),
+                        AttachmentTarget::ReplyModal => {
+                            self.reply_modal.as_mut().map(|m| &mut m.attachments)
+                        }
+                    };
+                    if let Some(list) = target_list {
+                        if !list.iter().any(|p| p == &path) {
+                            list.push(path.clone());
+                        }
+                    }
+                    self.status_line = format!("Arquivo anexado do VFS: {path}");
+                    close_picker = true;
+                }
+                Err(err) => {
+                    picker.error_msg = Some(format!("Nao foi possivel anexar: {err}"));
+                }
+            }
+        }
+
+        if !close_picker {
+            self.vfs_picker = Some(picker);
         }
     }
 
@@ -836,6 +1220,114 @@ impl MailClientState {
             }
         }
     }
+}
+
+fn show_attachments_section(
+    ui: &mut Ui,
+    attachments: &mut Vec<String>,
+    surface: Color32,
+    border_col: Color32,
+    text_dark: Color32,
+    text_muted: Color32,
+) -> bool {
+    let mut open_picker = false;
+    let mut remove_idx: Option<usize> = None;
+
+    Frame::NONE
+        .fill(surface)
+        .stroke(Stroke::new(1.0_f32, border_col))
+        .corner_radius(CornerRadius::ZERO)
+        .inner_margin(egui::Margin::symmetric(6, 4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Anexos do VFS:")
+                        .small()
+                        .strong()
+                        .monospace()
+                        .color(text_dark),
+                );
+                if retro_button(
+                    ui,
+                    "Anexar Arquivo do VFS...",
+                    Vec2::new(168.0, 20.0),
+                    false,
+                )
+                .clicked()
+                {
+                    open_picker = true;
+                }
+                if attachments.is_empty() {
+                    ui.label(
+                        RichText::new("(nenhum arquivo anexado)")
+                            .small()
+                            .monospace()
+                            .color(text_muted),
+                    );
+                }
+            });
+
+            if !attachments.is_empty() {
+                ui.add_space(3.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (idx, path) in attachments.iter().enumerate() {
+                        let filename = path.rsplit('/').next().unwrap_or(path);
+                        Frame::NONE
+                            .stroke(Stroke::new(1.0_f32, border_col))
+                            .corner_radius(CornerRadius::ZERO)
+                            .inner_margin(egui::Margin::symmetric(5, 2))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("[{filename}]"))
+                                            .small()
+                                            .monospace()
+                                            .color(text_dark),
+                                    );
+                                    if retro_button(ui, "X", Vec2::new(18.0, 16.0), false)
+                                        .clicked()
+                                    {
+                                        remove_idx = Some(idx);
+                                    }
+                                });
+                            });
+                    }
+                });
+            }
+        });
+
+    if let Some(idx) = remove_idx {
+        attachments.remove(idx);
+    }
+
+    open_picker
+}
+
+fn collect_vfs_attachments(kernel: &BigKernel, paths: &[String]) -> Vec<EmailAttachment> {
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        if let Ok(content) = kernel.vfs.read_file(path) {
+            let filename = path.rsplit('/').next().unwrap_or(path).to_string();
+            let mime_hint = if filename.ends_with(".json") {
+                "application/json"
+            } else if filename.ends_with(".lua") {
+                "text/x-lua"
+            } else if filename.ends_with(".sh") {
+                "application/x-bigos-script"
+            } else {
+                "text/plain"
+            }
+            .to_string();
+            out.push(EmailAttachment {
+                filename,
+                vfs_path: path.clone(),
+                content,
+                mime_hint,
+            });
+        }
+    }
+    out
 }
 
 fn truncate(s: &str, max_chars: usize) -> String {

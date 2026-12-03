@@ -356,6 +356,15 @@ impl VirtualFileSystem {
             Permissions::read_only(),
         );
 
+        let _ = vfs.insert_file_raw(
+            crate::kernel::work_orders::WORK_ORDERS_VFS_PATH,
+            &crate::kernel::work_orders::WorkOrdersDatabase::default_seeded()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
         // Arquivo suspeito/infectado dormente para teste imediato do BigDefender 97
         let _ = vfs.insert_file_raw(
             "/home/usuario/downloads/utilitario_duvidoso.exe",
@@ -402,6 +411,22 @@ impl VirtualFileSystem {
              ps / logs / events      Inspeciona processos, logs e EventBus\n",
             "root",
             Permissions::read_only(),
+        );
+
+        let _ = vfs.insert_file_raw(
+            crate::kernel::work_orders::DEMO_REPORT_VFS_PATH,
+            "============================================================\n\
+             BIGODE CORP - RELATORIO TRIMESTRAL DE INFRAESTRUTURA (Q3/97)\n\
+             ============================================================\n\n\
+             Setor: Suporte & Estacoes de Trabalho BigOS\n\
+             Status da Revisao: [PENDENTE - PREENCHA ABAIXO]\n\n\
+             1. Estabilidade dos Terminais 4Dwm/CDE: OK\n\
+             2. Backup de Fita DAT Semanal: OK\n\
+             3. Parecer Tecnico do Operador:\n\
+                (escreva seu parecer aqui antes de enviar ao Supervisor)\n\n\
+             Assinado por: ___________________________\n",
+            "usuario",
+            Permissions::default(),
         );
 
         vfs

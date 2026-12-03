@@ -15,6 +15,7 @@ pub mod notepad;
 pub mod resource_monitor;
 pub mod settings;
 pub mod terminal;
+pub mod work_orders;
 
 use std::collections::HashMap;
 
@@ -35,6 +36,7 @@ use crate::apps::notepad::NotepadState;
 use crate::apps::resource_monitor::ResourceMonitorState;
 use crate::apps::settings::SettingsState;
 use crate::apps::terminal::TerminalState;
+use crate::apps::work_orders::WorkOrdersState;
 use crate::assistant::BigAssistant;
 use crate::kernel::events::SystemCommand;
 use crate::kernel::process::{AppKind, WindowId};
@@ -58,6 +60,7 @@ pub struct AppRegistry {
     music_players: HashMap<WindowId, MusicPlayerState>,
     big_devs: HashMap<WindowId, BigDevState>,
     magic_words: HashMap<WindowId, MagicWordState>,
+    work_orders: HashMap<WindowId, WorkOrdersState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -78,6 +81,7 @@ impl AppRegistry {
             self.music_players.remove(id);
             self.big_devs.remove(id);
             self.magic_words.remove(id);
+            self.work_orders.remove(id);
             self.settings.remove(id);
         }
     }
@@ -163,6 +167,10 @@ impl AppRegistry {
             AppKind::MagicWord => {
                 let state = self.magic_words.entry(window_id).or_default();
                 state.show(ui, is_focused, kernel);
+            }
+            AppKind::WorkOrders => {
+                let state = self.work_orders.entry(window_id).or_default();
+                state.show(ui, kernel);
             }
             AppKind::Assistant => {
                 assistant.show(ui, kernel);

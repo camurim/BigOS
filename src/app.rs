@@ -13,6 +13,7 @@ use crate::kernel::config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, US
 use crate::kernel::dev_challenges::{DevChallengesRegistry, DEV_PROGRESS_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
+use crate::kernel::work_orders::{WorkOrdersDatabase, WORK_ORDERS_VFS_PATH};
 use crate::kernel::BigKernel;
 use crate::ui::alert::{show_retro_alerts, RetroAlert};
 use crate::ui::boot_screen::{BootOutcome, BootScreenState};
@@ -56,7 +57,7 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None, None, None, None, None);
+        let app = Self::build_fresh_session(false, None, None, None, None, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
@@ -70,6 +71,7 @@ impl BigOsApp {
         persisted_antivirus: Option<AntivirusDatabase>,
         persisted_dev: Option<DevChallengesRegistry>,
         persisted_prefs: Option<UserPrefs>,
+        persisted_work_orders: Option<WorkOrdersDatabase>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -109,6 +111,12 @@ impl BigOsApp {
                 let _ = kernel.vfs.write_system_file(USER_PREFS_VFS_PATH, &json);
             }
             kernel.user_prefs = saved_prefs;
+        }
+        if let Some(saved_orders) = persisted_work_orders {
+            if let Ok(json) = saved_orders.to_json() {
+                let _ = kernel.vfs.write_system_file(WORK_ORDERS_VFS_PATH, &json);
+            }
+            kernel.work_orders = saved_orders;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -203,6 +211,13 @@ impl BigOsApp {
             .ok()
             .and_then(|json| UserPrefs::from_json(&json).ok())
             .or_else(|| Some(self.kernel.user_prefs.clone()));
+        let saved_work_orders = self
+            .kernel
+            .vfs
+            .read_file(WORK_ORDERS_VFS_PATH)
+            .ok()
+            .and_then(|json| WorkOrdersDatabase::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.work_orders.clone()));
 
         *self = Self::build_fresh_session(
             true,
@@ -212,6 +227,7 @@ impl BigOsApp {
             saved_av,
             saved_dev,
             saved_prefs,
+            saved_work_orders,
         );
         apply_appearance(ctx, &self.kernel.appearance);
     }
@@ -219,7 +235,7 @@ impl BigOsApp {
     fn factory_reset_session(&mut self, ctx: &Context) {
         // Restaura completamente o computador ao estado original de fábrica,
         // descartando todas as personalizações, apps instalados, saves, VFS e AV.
-        *self = Self::build_fresh_session(false, None, None, None, None, None, None);
+        *self = Self::build_fresh_session(false, None, None, None, None, None, None, None);
         self.kernel.system_log.push(
             "[BOOT] Restauracao de fabrica concluida: sistema restaurado ao estado original."
                 .to_string(),
