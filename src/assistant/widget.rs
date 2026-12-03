@@ -100,7 +100,7 @@ impl BigFloatingWidget {
         let widget_size = if self.minimized {
             Vec2::new(112.0, 34.0)
         } else {
-            Vec2::new(294.0, 286.0)
+            Vec2::new(336.0, 310.0)
         };
 
         let anchor = Pos2::new(
@@ -162,7 +162,7 @@ impl BigFloatingWidget {
         ui.allocate_rect(root_rect, Sense::hover());
 
         // 1. Balão de fala retrô (estilo Office 97 papel creme, sem cantos arredondados)
-        let bubble_h = 136.0;
+        let bubble_h = 158.0;
         let bubble_rect = Rect::from_min_size(pos, Vec2::new(size.x, bubble_h));
         let bubble_bg = Color32::from_rgb(248, 243, 212);
 
@@ -224,9 +224,10 @@ impl BigFloatingWidget {
             visible_text
         };
 
+        let replies_height = 48.0;
         let text_area = Rect::from_min_max(
             bubble_ui.cursor().min,
-            Pos2::new(inner_bubble.right(), inner_bubble.bottom() - 28.0),
+            Pos2::new(inner_bubble.right(), inner_bubble.bottom() - replies_height - 4.0),
         );
         let text_resp = bubble_ui.allocate_rect(text_area, Sense::click());
         if text_resp.clicked() && is_typing {
@@ -245,25 +246,28 @@ impl BigFloatingWidget {
                 .color(palette::TEXT_DARK),
         );
 
-        // Botões de resposta rápida sarcásticos na base do balão
+        // Botões de resposta rápida sarcásticos na base do balão (com wrap automático para nunca cortar!)
         let replies_rect = Rect::from_min_max(
-            Pos2::new(inner_bubble.left(), inner_bubble.bottom() - 24.0),
+            Pos2::new(inner_bubble.left(), inner_bubble.bottom() - replies_height),
             inner_bubble.max,
         );
         let mut replies_ui = bubble_ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(replies_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                .layout(egui::Layout::top_down(egui::Align::LEFT)),
         );
         replies_ui.set_clip_rect(replies_rect);
+        replies_ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
 
         let replies = brain.quick_replies.clone();
         let mut chosen_action = None;
-        for reply in replies.iter().take(3) {
-            if retro_button(&mut replies_ui, reply.label, Vec2::new(0.0, 20.0), false).clicked() {
-                chosen_action = Some(reply.action.clone());
+        replies_ui.horizontal_wrapped(|ui| {
+            for reply in replies.iter().take(3) {
+                if retro_button(ui, reply.label, Vec2::new(0.0, 20.0), false).clicked() {
+                    chosen_action = Some(reply.action.clone());
+                }
             }
-        }
+        });
         if let Some(action) = chosen_action {
             if let Some(cmd) = brain.handle_quick_reply(action) {
                 kernel.dispatch(cmd);
