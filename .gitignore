@@ -13,3 +13,6 @@
 # Sistema Operacional
 .DS_Store
 Thumbs.db
+
+# Chaves de API
+bigstory.json
