@@ -7,6 +7,7 @@ pub mod bww;
 pub mod config;
 pub mod dev_challenges;
 pub mod events;
+pub mod finance;
 pub mod mail;
 pub mod process;
 pub mod resources;
@@ -24,11 +25,12 @@ use bww::{BwwPage, BwwRegistry};
 use config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, USER_PREFS_VFS_PATH};
 use dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType, DEV_PROGRESS_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
+use finance::{FinanceManager, PendingBill, Transaction, FINANCE_VFS_PATH};
 use mail::{EmailAttachment, EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
 use process::{AppKind, ProcessManager, WindowId};
 use resources::{KillProcessOutcome, LoadTransition, SystemResources};
 use vfs::{VfsError, VirtualFileSystem};
-use work_orders::{WorkOrdersDatabase, WORK_ORDERS_VFS_PATH};
+use work_orders::{WorkOrderStatus, WorkOrdersDatabase, WORK_ORDERS_VFS_PATH};
 
 const IDLE_TICK_INTERVAL_SECS: f64 = 30.0;
 
@@ -43,6 +45,7 @@ pub struct BigKernel {
     pub user_prefs: UserPrefs,
     pub mail: MailDatabase,
     pub work_orders: WorkOrdersDatabase,
+    pub finance: FinanceManager,
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
     pub antivirus: AntivirusDatabase,
@@ -91,6 +94,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| WorkOrdersDatabase::from_json(&json).ok())
             .unwrap_or_default();
+        let finance = vfs
+            .read_file(FINANCE_VFS_PATH)
+            .ok()
+            .and_then(|json| FinanceManager::from_json(&json).ok())
+            .unwrap_or_default();
         let installed_apps = vfs
             .read_file(INSTALLED_APPS_VFS_PATH)
             .ok()
@@ -120,6 +128,7 @@ impl BigKernel {
             user_prefs,
             mail,
             work_orders,
+            finance,
             installed_apps,
             games_save,
             antivirus,
@@ -172,6 +181,190 @@ impl BigKernel {
         }
     }
 
+    /// Persiste os dados bancários do BigMoney 97 em `/sys/finance.json` no VFS.
+    pub fn save_finance(&mut self) {
+        if let Ok(json) = self.finance.to_json() {
+            let _ = self.vfs.write_system_file(FINANCE_VFS_PATH, &json);
+        }
+    }
+
+    /// Credita fundos na conta do jogador, persiste `/sys/finance.json` e dispara `FundsReceived`.
+    pub fn finance_deposit(
+        &mut self,
+        counterparty: &str,
+        category: &str,
+        memo: &str,
+        amount: f64,
+    ) -> Result<Transaction, String> {
+        let tx = self.finance.deposit(counterparty, category, memo, amount)?;
+        self.save_finance();
+        self.system_log.push(format!(
+            "[BANK] Deposito de {} de '{}' ({})",
+            finance::format_bigbucks(tx.amount),
+            tx.counterparty,
+            tx.category
+        ));
+        self.events.emit(KernelEvent::FundsReceived {
+            sender: tx.counterparty.clone(),
+            amount: tx.amount,
+            memo: tx.memo.clone(),
+            new_balance: tx.balance_after,
+        });
+        Ok(tx)
+    }
+
+    /// Transfere fundos da conta do jogador validando saldo, persiste `/sys/finance.json`
+    /// e dispara `FundsSent` ou `InsufficientFundsAttempted`.
+    pub fn finance_transfer(
+        &mut self,
+        target_account: &str,
+        recipient_name: &str,
+        category: &str,
+        memo: &str,
+        amount: f64,
+    ) -> Result<Transaction, String> {
+        let current_balance = self.finance.balance;
+        match self
+            .finance
+            .transfer(target_account, recipient_name, category, memo, amount)
+        {
+            Ok(tx) => {
+                self.save_finance();
+                self.system_log.push(format!(
+                    "[BANK] Transferencia de {} para '{}' (conta {})",
+                    finance::format_bigbucks(-tx.amount),
+                    tx.counterparty,
+                    target_account.trim()
+                ));
+                self.events.emit(KernelEvent::FundsSent {
+                    target_account: target_account.trim().to_string(),
+                    recipient: tx.counterparty.clone(),
+                    amount: -tx.amount,
+                    memo: tx.memo.clone(),
+                    new_balance: tx.balance_after,
+                });
+                Ok(tx)
+            }
+            Err(err) => {
+                if amount.is_finite()
+                    && amount > 0.0
+                    && !target_account.trim().is_empty()
+                    && !recipient_name.trim().is_empty()
+                    && current_balance + 1e-6 < finance::round_cents(amount)
+                {
+                    self.events.emit(KernelEvent::InsufficientFundsAttempted {
+                        attempted_amount: finance::round_cents(amount),
+                        current_balance,
+                    });
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Debita fundos diretamente (usado por `bigos.deduct_funds`), emitindo `FundsSent`
+    /// ou `InsufficientFundsAttempted`.
+    pub fn finance_deduct(
+        &mut self,
+        recipient: &str,
+        category: &str,
+        memo: &str,
+        amount: f64,
+    ) -> bool {
+        self.finance_transfer("DEBITO-AUTOMATICO", recipient, category, memo, amount)
+            .is_ok()
+    }
+
+    /// Paga uma fatura pendente usando o saldo atual, persiste `/sys/finance.json`
+    /// e dispara `BillPaid` ou `InsufficientFundsAttempted`.
+    pub fn finance_pay_bill(&mut self, bill_id: &str) -> Result<Transaction, String> {
+        let bill_amount = self
+            .finance
+            .pending_bills
+            .iter()
+            .find(|b| b.id == bill_id)
+            .map(|b| finance::round_cents(b.amount));
+        let current_balance = self.finance.balance;
+
+        match self.finance.pay_bill(bill_id) {
+            Ok(tx) => {
+                self.save_finance();
+                self.system_log.push(format!(
+                    "[BANK] Fatura '{}' paga ({}) para {}",
+                    bill_id,
+                    finance::format_bigbucks(-tx.amount),
+                    tx.counterparty
+                ));
+                self.events.emit(KernelEvent::BillPaid {
+                    bill_id: bill_id.to_string(),
+                    creditor: tx.counterparty.clone(),
+                    amount: -tx.amount,
+                });
+                Ok(tx)
+            }
+            Err(err) => {
+                if let Some(attempted) = bill_amount {
+                    if current_balance + 1e-6 < attempted {
+                        self.events.emit(KernelEvent::InsufficientFundsAttempted {
+                            attempted_amount: attempted,
+                            current_balance,
+                        });
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Adiciona (ou atualiza) uma fatura pendente no BigMoney 97 e persiste `/sys/finance.json`.
+    pub fn finance_add_bill(&mut self, bill: PendingBill) {
+        let desc = bill.description.clone();
+        let amount = bill.amount;
+        self.finance.add_bill(bill);
+        self.save_finance();
+        self.system_log.push(format!(
+            "[BANK] Nova conta a pagar registrada: '{}' ({}).",
+            desc,
+            finance::format_bigbucks(amount)
+        ));
+    }
+
+    /// Marca uma `WorkOrder` como `Completed`; se possuir `reward_amount`, credita
+    /// automaticamente no `FinanceManager` em nome de `client_name` e dispara `FundsReceived`.
+    pub fn complete_work_order(&mut self, id: &str) -> bool {
+        let payout_info = if let Some(order) = self.work_orders.orders.iter_mut().find(|o| o.id == id)
+        {
+            if order.status == WorkOrderStatus::Completed {
+                return false;
+            }
+            order.status = WorkOrderStatus::Completed;
+            Some((
+                order.client_name.clone(),
+                order.title.clone(),
+                order.reward_amount,
+            ))
+        } else {
+            None
+        };
+
+        let Some((client_name, title, reward_amount)) = payout_info else {
+            return false;
+        };
+
+        self.save_work_orders();
+        self.system_log
+            .push(format!("[TASK] Demanda '{id}' concluida ({title})."));
+
+        if let Some(amount) = reward_amount {
+            if amount > 0.0 {
+                let memo = format!("Pagamento Contrato: {title}");
+                let _ = self.finance_deposit(&client_name, "Honorarios", &memo, amount);
+            }
+        }
+
+        true
+    }
+
     /// Atualiza demandas ativas correspondentes ao destinatário e anexos de um e-mail enviado.
     pub fn record_work_order_submission(
         &mut self,
@@ -185,8 +378,10 @@ impl BigKernel {
             self.save_work_orders();
             for id in &updated {
                 self.system_log.push(format!(
-                    "[TASK] Demanda '{id}' marcada como ENVIADA (anexo encaminhado para {to_email})."
+                    "[TASK] Demanda '{id}' entregue (anexo encaminhado para {to_email})."
                 ));
+                // Conclui a entrega validada e dispara o pagamento automático dos honorários
+                self.complete_work_order(id);
             }
         }
         updated
@@ -1227,5 +1422,35 @@ mod tests {
             .frame_events()
             .iter()
             .any(|ev| matches!(ev, KernelEvent::IdleTick { .. })));
+    }
+
+    #[test]
+    fn completing_work_order_auto_credits_finance_and_emits_funds_received() {
+        let mut kernel = BigKernel::new();
+        kernel.tick(); // limpa evento de boot
+        assert_eq!(kernel.finance.balance, 150.00);
+
+        assert!(kernel.complete_work_order("job_01_relatorio_pendente"));
+        assert_eq!(kernel.finance.balance, 235.00);
+
+        kernel.tick();
+        assert!(kernel.events.frame_events().iter().any(|ev| matches!(
+            ev,
+            KernelEvent::FundsReceived { amount, new_balance, memo, .. }
+                if (*amount - 85.0).abs() < 0.01
+                    && (*new_balance - 235.0).abs() < 0.01
+                    && memo.contains("Pagamento Contrato:")
+        )));
+
+        // Tentar transferir acima do saldo emite InsufficientFundsAttempted
+        assert!(kernel
+            .finance_transfer("9912-0001-SYS", "Conta #77", "Transferencia", "Caro", 999.0)
+            .is_err());
+        kernel.tick();
+        assert!(kernel.events.frame_events().iter().any(|ev| matches!(
+            ev,
+            KernelEvent::InsufficientFundsAttempted { attempted_amount, .. }
+                if (*attempted_amount - 999.0).abs() < 0.01
+        )));
     }
 }

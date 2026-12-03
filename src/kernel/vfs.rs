@@ -365,6 +365,15 @@ impl VirtualFileSystem {
             Permissions::read_only(),
         );
 
+        let _ = vfs.insert_file_raw(
+            crate::kernel::finance::FINANCE_VFS_PATH,
+            &crate::kernel::finance::FinanceManager::default_seeded()
+                .to_json()
+                .unwrap_or_default(),
+            "root",
+            Permissions::read_only(),
+        );
+
         // Arquivo suspeito/infectado dormente para teste imediato do BigDefender 97
         let _ = vfs.insert_file_raw(
             "/home/usuario/downloads/utilitario_duvidoso.exe",

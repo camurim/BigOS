@@ -250,6 +250,20 @@ impl WorkOrdersState {
                                     }
                                 });
 
+                                if let Some(reward) = order.reward_amount {
+                                    ui.add_space(3.0);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Honorarios: {}",
+                                            crate::kernel::finance::format_bigbucks(reward)
+                                        ))
+                                        .small()
+                                        .strong()
+                                        .monospace()
+                                        .color(Color32::from_rgb(36, 132, 68)),
+                                    );
+                                }
+
                                 if !order.reward_or_note.trim().is_empty() {
                                     ui.add_space(3.0);
                                     ui.label(

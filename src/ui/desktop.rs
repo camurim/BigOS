@@ -20,6 +20,7 @@ pub enum DesktopIconKind {
     Minesweeper,
     Snake,
     Antivirus,
+    Finance,
     Settings,
     Assistant,
 }
@@ -65,6 +66,10 @@ const DESKTOP_ICONS: &[DesktopIconDef] = &[
     DesktopIconDef {
         kind: DesktopIconKind::Antivirus,
         label: "BigDefender",
+    },
+    DesktopIconDef {
+        kind: DesktopIconKind::Finance,
+        label: "BigMoney 97",
     },
     DesktopIconDef {
         kind: DesktopIconKind::Settings,
@@ -208,6 +213,9 @@ impl DesktopState {
                     }
                     DesktopIconKind::Antivirus => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Antivirus))
+                    }
+                    DesktopIconKind::Finance => {
+                        kernel.dispatch(SystemCommand::OpenApp(AppKind::Finance))
                     }
                     DesktopIconKind::Settings => {
                         kernel.dispatch(SystemCommand::OpenApp(AppKind::Settings))
@@ -580,6 +588,35 @@ fn draw_retro_icon(
                 "AV",
                 FontId::new(13.0, FontFamily::Monospace),
                 palette::TEXT_LIGHT,
+            );
+        }
+        DesktopIconKind::Finance => {
+            // Cofre / Talão bancário retrô pixelado (BigMoney 97)
+            let vault = Rect::from_min_max(
+                Pos2::new(rect.left() + 3.0, rect.top() + 3.0),
+                Pos2::new(rect.right() - 3.0, rect.bottom() - 3.0),
+            );
+            draw_bevel_rect(painter, vault, Color32::from_rgb(32, 84, 58), true, true);
+            let door = vault.shrink(4.0);
+            draw_bevel_rect(painter, door, Color32::from_rgb(20, 52, 38), false, true);
+            // Dobradiças laterais
+            for dy in [6.0, door.height() - 10.0] {
+                painter.rect_filled(
+                    Rect::from_min_size(
+                        Pos2::new(vault.left() + 1.0, door.top() + dy),
+                        Vec2::new(3.0, 5.0),
+                    ),
+                    CornerRadius::ZERO,
+                    surface_dark,
+                );
+            }
+            // Símbolo B$ em dourado/verde-claro
+            painter.text(
+                door.center(),
+                Align2::CENTER_CENTER,
+                "B$",
+                FontId::new(13.5, FontFamily::Monospace),
+                Color32::from_rgb(236, 224, 128),
             );
         }
         DesktopIconKind::Settings => {

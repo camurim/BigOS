@@ -12,6 +12,7 @@ use crate::kernel::apps_registry::{
 use crate::kernel::config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, USER_PREFS_VFS_PATH};
 use crate::kernel::dev_challenges::{DevChallengesRegistry, DEV_PROGRESS_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
+use crate::kernel::finance::{FinanceManager, FINANCE_VFS_PATH};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
 use crate::kernel::work_orders::{WorkOrdersDatabase, WORK_ORDERS_VFS_PATH};
 use crate::kernel::BigKernel;
@@ -57,7 +58,7 @@ pub struct BigOsApp {
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None, None, None, None, None, None);
+        let app = Self::build_fresh_session(false, None, None, None, None, None, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
@@ -72,6 +73,7 @@ impl BigOsApp {
         persisted_dev: Option<DevChallengesRegistry>,
         persisted_prefs: Option<UserPrefs>,
         persisted_work_orders: Option<WorkOrdersDatabase>,
+        persisted_finance: Option<FinanceManager>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -118,6 +120,12 @@ impl BigOsApp {
             }
             kernel.work_orders = saved_orders;
         }
+        if let Some(saved_finance) = persisted_finance {
+            if let Ok(json) = saved_finance.to_json() {
+                let _ = kernel.vfs.write_system_file(FINANCE_VFS_PATH, &json);
+            }
+            kernel.finance = saved_finance;
+        }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
         let mut next_alert_id = 1;
@@ -130,6 +138,7 @@ impl BigOsApp {
 
         let scripts = match ScriptEngine::new() {
             Ok(mut engine) => {
+                engine.sync_finance_balance(kernel.finance.balance);
                 let startup_actions = engine.load_default_mods();
                 apply_script_actions(
                     startup_actions,
@@ -218,6 +227,13 @@ impl BigOsApp {
             .ok()
             .and_then(|json| WorkOrdersDatabase::from_json(&json).ok())
             .or_else(|| Some(self.kernel.work_orders.clone()));
+        let saved_finance = self
+            .kernel
+            .vfs
+            .read_file(FINANCE_VFS_PATH)
+            .ok()
+            .and_then(|json| FinanceManager::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.finance.clone()));
 
         *self = Self::build_fresh_session(
             true,
@@ -228,6 +244,7 @@ impl BigOsApp {
             saved_dev,
             saved_prefs,
             saved_work_orders,
+            saved_finance,
         );
         apply_appearance(ctx, &self.kernel.appearance);
     }
@@ -235,7 +252,7 @@ impl BigOsApp {
     fn factory_reset_session(&mut self, ctx: &Context) {
         // Restaura completamente o computador ao estado original de fábrica,
         // descartando todas as personalizações, apps instalados, saves, VFS e AV.
-        *self = Self::build_fresh_session(false, None, None, None, None, None, None, None);
+        *self = Self::build_fresh_session(false, None, None, None, None, None, None, None, None);
         self.kernel.system_log.push(
             "[BOOT] Restauracao de fabrica concluida: sistema restaurado ao estado original."
                 .to_string(),
@@ -364,6 +381,25 @@ fn apply_script_actions(
                 kernel.dispatch(SystemCommand::DismissMagicWord {
                     method: "script".to_string(),
                 });
+            }
+            ScriptAction::AddFunds {
+                sender,
+                category,
+                memo,
+                amount,
+            } => {
+                let _ = kernel.finance_deposit(&sender, &category, &memo, amount);
+            }
+            ScriptAction::DeductFunds {
+                recipient,
+                category,
+                memo,
+                amount,
+            } => {
+                let _ = kernel.finance_deduct(&recipient, &category, &memo, amount);
+            }
+            ScriptAction::AddBill(bill) => {
+                kernel.finance_add_bill(bill);
             }
             ScriptAction::Log(msg) => {
                 kernel.system_log.push(msg);
@@ -612,6 +648,7 @@ impl eframe::App for BigOsApp {
             if let Some(engine) = self.scripts.as_mut() {
                 engine.sync_games_save(&self.kernel.games_save);
                 engine.sync_dev_challenges(&self.kernel.dev_challenges);
+                engine.sync_finance_balance(self.kernel.finance.balance);
                 let actions = engine.on_events(&frame_events);
                 apply_script_actions(
                     actions,

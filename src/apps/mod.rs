@@ -7,6 +7,7 @@ pub mod dev_basic;
 pub mod dev_flow;
 pub mod dev_rad;
 pub mod file_manager;
+pub mod finance;
 pub mod games;
 pub mod magic_word;
 pub mod mail_client;
@@ -27,6 +28,7 @@ use crate::apps::bbs_client::BbsClientState;
 use crate::apps::big_dev::BigDevState;
 use crate::apps::browser::BigoBrowserState;
 use crate::apps::file_manager::FileManagerState;
+use crate::apps::finance::FinanceAppState;
 use crate::apps::games::minesweeper::MinesweeperState;
 use crate::apps::games::snake::SnakeState;
 use crate::apps::magic_word::MagicWordState;
@@ -61,6 +63,7 @@ pub struct AppRegistry {
     big_devs: HashMap<WindowId, BigDevState>,
     magic_words: HashMap<WindowId, MagicWordState>,
     work_orders: HashMap<WindowId, WorkOrdersState>,
+    finance_apps: HashMap<WindowId, FinanceAppState>,
     settings: HashMap<WindowId, SettingsState>,
 }
 
@@ -82,6 +85,7 @@ impl AppRegistry {
             self.big_devs.remove(id);
             self.magic_words.remove(id);
             self.work_orders.remove(id);
+            self.finance_apps.remove(id);
             self.settings.remove(id);
         }
     }
@@ -170,6 +174,10 @@ impl AppRegistry {
             }
             AppKind::WorkOrders => {
                 let state = self.work_orders.entry(window_id).or_default();
+                state.show(ui, kernel);
+            }
+            AppKind::Finance => {
+                let state = self.finance_apps.entry(window_id).or_default();
                 state.show(ui, kernel);
             }
             AppKind::Assistant => {

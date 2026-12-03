@@ -740,6 +740,48 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::FundsReceived { .. } => {
+                    self.adjust_patience(6);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Olha so, pingou dinheiro na conta! Ja da pra pagar o aluguel dos meus pixels.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::FundsSent { new_balance, .. } => {
+                    if *new_balance < 20.0 {
+                        self.adjust_patience(-6);
+                        self.say(
+                            BigMood::Ranzinza,
+                            "Atencao, magnata: estamos quase no vermelho. Melhor aceitar uns trabalhos logo.",
+                            Self::default_replies(),
+                        );
+                    } else {
+                        self.say(
+                            BigMood::Sarcastico,
+                            "Transferindo dinheiro para desconhecidos na rede? Isso tem tudo para ser um golpe dos anos 90.",
+                            Self::default_replies(),
+                        );
+                    }
+                }
+                KernelEvent::BillPaid { creditor, .. } => {
+                    self.adjust_patience(4);
+                    self.say(
+                        BigMood::Sarcastico,
+                        format!(
+                            "Conta paga para '{creditor}'. Olha voce fingindo ser um adulto responsavel em 1997."
+                        ),
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::InsufficientFundsAttempted { .. } => {
+                    self.adjust_patience(-8);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Saldo insuficiente. Quem diria que ficar enrolando no terminal nao paga as contas?",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -1142,5 +1184,42 @@ mod tests {
 
         brain.on_events(&[KernelEvent::TutorialCompleted { skipped: false }]);
         assert!(brain.current_speech.contains("BigTour 97"));
+    }
+
+    #[test]
+    fn reacts_to_finance_events() {
+        let mut brain = BigBrain::new();
+
+        brain.on_events(&[KernelEvent::FundsReceived {
+            sender: "Supervisor Carlos".to_string(),
+            amount: 85.0,
+            memo: "Pagamento Contrato".to_string(),
+            new_balance: 235.0,
+        }]);
+        assert!(brain.current_speech.contains("aluguel dos meus pixels"));
+
+        brain.on_events(&[KernelEvent::FundsSent {
+            target_account: "9912-0001-SYS".to_string(),
+            recipient: "Conta Anonima #77".to_string(),
+            amount: 50.0,
+            memo: "Chave".to_string(),
+            new_balance: 185.0,
+        }]);
+        assert!(brain.current_speech.contains("golpe dos anos 90"));
+
+        brain.on_events(&[KernelEvent::FundsSent {
+            target_account: "9912-0001-SYS".to_string(),
+            recipient: "Conta Anonima #77".to_string(),
+            amount: 170.0,
+            memo: "Tudo".to_string(),
+            new_balance: 15.0,
+        }]);
+        assert!(brain.current_speech.contains("quase no vermelho"));
+
+        brain.on_events(&[KernelEvent::InsufficientFundsAttempted {
+            attempted_amount: 500.0,
+            current_balance: 15.0,
+        }]);
+        assert!(brain.current_speech.contains("Saldo insuficiente"));
     }
 }

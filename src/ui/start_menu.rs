@@ -475,7 +475,7 @@ impl StartMenuState {
                 match self.third_submenu {
                     ProgramsThirdSubmenu::Office => {
                         let t_w = 196.0;
-                        let t_h = 8.0 + row_h;
+                        let t_h = 8.0 + row_h * 2.0;
                         let t_pos = Pos2::new(
                             sub_rect.right() - 2.0,
                             office_row_y.min(desktop_rect.bottom() - t_h),
@@ -490,13 +490,26 @@ impl StartMenuState {
                                 ui.allocate_rect(t_rect, Sense::hover());
                                 draw_bevel_rect(ui.painter(), t_rect, surface, true, true);
 
+                                let mut ty = t_rect.top() + 4.0;
                                 let r1 = Rect::from_min_size(
-                                    Pos2::new(t_rect.left() + 4.0, t_rect.top() + 4.0),
+                                    Pos2::new(t_rect.left() + 4.0, ty),
                                     Vec2::new(t_w - 8.0, row_h),
                                 );
                                 if draw_menu_row(ui, r1, "[V]", "Demandas", false, false).clicked()
                                 {
                                     kernel.dispatch(SystemCommand::OpenApp(AppKind::WorkOrders));
+                                    self.close();
+                                }
+                                ty += row_h;
+
+                                let r2 = Rect::from_min_size(
+                                    Pos2::new(t_rect.left() + 4.0, ty),
+                                    Vec2::new(t_w - 8.0, row_h),
+                                );
+                                if draw_menu_row(ui, r2, "B$", "BigMoney 97", false, false)
+                                    .clicked()
+                                {
+                                    kernel.dispatch(SystemCommand::OpenApp(AppKind::Finance));
                                     self.close();
                                 }
                             });

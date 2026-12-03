@@ -21,6 +21,7 @@ Esta documentação cobre os três ambientes Lua do BigOS:
   - [2.9. BigAmp 97 (Controle de Música por Mods)](#29-bigamp-97-controle-de-música-por-mods)
   - [2.10. BigDev Studio (Desafios de Programação: BigFlow 97, BigBASIC, BigStudio RAD e BigASM)](#210-bigdev-studio-desafios-de-programação-bigflow-97-bigbasic-bigstudio-rad-e-bigasm)
   - [2.11. MagicWord (Vírus Falso / Trava de Segurança 1993)](#211-magicword-vírus-falso--trava-de-segurança-1993)
+  - [2.12. BigMoney 97 (Economia, Transferências e Contas a Pagar)](#212-bigmoney-97-economia-transferências-e-contas-a-pagar)
 - [3. Catálogo Completo de Eventos do `EventBus`](#3-catálogo-completo-de-eventos-do-eventbus)
 - [4. BigScript Arcade — Runtime de Minigames `.bgame` (`game.*`)](#4-bigscript-arcade--runtime-de-minigames-bgame-game)
 - [5. BigAmp 97 — Chiptunes Programáveis `.bmusic` (`music.*`)](#5-bigamp-97--chiptunes-programáveis-bmusic-music)
@@ -69,6 +70,7 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | **Explorador / Bloco de Notas** | `bigfm` / `bignote` | Todo o VFS | `FileRead`, `FileWritten`, `FileDeleted`, `bigos.open_file` |
 | **BigMail** | `bigmail` | `/sys/mail_db.json` | `bigos.send_email`, `bigos.schedule_email`, `EmailRead`, `EmailReplied`, `CustomEmailSent`, `AttachmentExtracted`, anexos do VFS em composição/resposta |
 | **Minhas Demandas (Quadro de Tarefas)** | `bigtasks` | `/sys/work_orders.json` | Gestão de demandas de trabalho (`Active`/`Submitted`/`Completed`/`Rejected`) integradas ao envio de anexos do VFS no BigMail |
+| **BigMoney 97** | `bigmoney` | `/sys/finance.json` | `bigos.get_balance`, `bigos.add_funds`, `bigos.deduct_funds`, `bigos.add_bill`, `FundsReceived`, `FundsSent`, `BillPaid`, `InsufficientFundsAttempted` |
 | **BBBS (14400 bps)** | `bbbs` | `/sys/installed_apps.json` | `bigos.add_bbs_file`, `BbsConnected`, `FileDownloaded`, `AppInstalled` |
 | **BigoBrowser 1.0 (`bww://`)** | `bigobrowser` | `/sys/installed_apps.json` | `bigos.register_bww_page`, `WebPageVisited`, `BwwFormSubmitted`, `ExternalDownloadBlocked` |
 | **Jogos & BigArcade** | `big_mines`, `big_snake`, `bigarcade` | `/sys/games_save.json` | `bigos.get_game_high_score`, `bigos.is_game_milestone_done`, `GameMilestoneReached`, API `game.*` |
@@ -473,6 +475,26 @@ end)
 
 ---
 
+### 2.12. BigMoney 97 (Economia, Transferências e Contas a Pagar)
+
+Controla a conta bancária do jogador em **BigBucks (`B$`)**, persistida em `/sys/finance.json` e integrada ao pagamento automático de demandas (`WorkOrders` com `reward_amount`):
+
+- `bigos.get_balance() -> number`: retorna o saldo atual do jogador em `B$`.
+- `bigos.add_funds(sender, category, memo, amount)`: credita `amount` na conta, registra no Livro-Razão e emite `FundsReceived`.
+- `bigos.deduct_funds(recipient, category, memo, amount) -> boolean`: tenta debitar `amount` da conta; retorna `true` (e emite `FundsSent`) se houver saldo, ou `false` (e emite `InsufficientFundsAttempted`) caso contrário.
+- `bigos.add_bill(tabela_fatura)`: registra/atualiza uma conta pendente em **Contas a Pagar** (`id`, `creditor`, `account_target`, `amount`, `description`, `is_overdue?`).
+
+```lua
+bigos.on_event("FundsSent", function(data)
+    if data.target_account == "9912-0001-SYS" and data.amount >= 50.0 then
+        bigos.vfs_write("/home/usuario/downloads/dossie_underground.txt", "Acesso liberado!")
+        bigos.unlock_dev_tool("BigAsm")
+    end
+end)
+```
+
+---
+
 ## 3. Catálogo Completo de Eventos do `EventBus`
 
 Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) mais os campos específicos abaixo:
@@ -569,6 +591,14 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `MagicWordCloseBlocked` | `attempt` (`number`) | Ao tentar fechar a janela travada pelo botão `X` ou `Esc` (dispara tremor e clonagem). |
 | `MagicWordEasterEgg` | `kind` (`"busted_f12"`, `"konami_disco"`, `"deal_with_it"`) | Ao acionar um dos easter eggs secretos do MagicWord. |
 | `MagicWordDismissed` | `method` (`"magic_word"`, `"panic_button"`, `"process_killed"`, `"script"`) | Ao encerrar a trava por qualquer um dos métodos suportados. |
+
+### BigMoney 97 (Economia & Contas)
+| Evento | Campos em `data` | Quando dispara |
+| :--- | :--- | :--- |
+| `FundsReceived` | `sender`, `amount` (`number`), `memo`, `new_balance` (`number`) | Ao receber crédito na conta (via `bigos.add_funds` ou conclusão de `WorkOrder` com `reward_amount`). |
+| `FundsSent` | `target_account`, `recipient`, `amount` (`number`), `memo`, `new_balance` (`number`) | Ao realizar uma TED no BigMoney 97 ou débito via `bigos.deduct_funds`. |
+| `BillPaid` | `bill_id`, `creditor`, `amount` (`number`) | Ao quitar uma fatura pendente na aba **Contas a Pagar**. |
+| `InsufficientFundsAttempted` | `attempted_amount` (`number`), `current_balance` (`number`) | Ao tentar transferir, pagar fatura ou debitar valor superior ao saldo disponível. |
 
 ---
 

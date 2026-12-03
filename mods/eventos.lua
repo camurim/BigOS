@@ -13,6 +13,7 @@ local sinal_audio_decodificado = false
 local desafio_mod_lancado = false
 local desafio_mod_concluido = false
 local falhas_segredo = 0
+local pacote_underground_comprado = false
 
 bigos.log("[MOD] eventos.lua ativo — monitorando BigMail, Terminal, BigDefender 97 e BigMonitor 97...")
 
@@ -343,5 +344,41 @@ bigos.on_event("FileAccessDenied", function(data)
                 reason = "invasao_sys_segredo"
             })
         end
+    end
+end)
+
+-- ============================================================================
+-- Arco Financeiro BigMoney 97: Informante Underground (Conta 9912-0001-SYS)
+-- ============================================================================
+-- Se o jogador enviar uma transferencia (TED) de pelo menos B$ 50,00 para a
+-- conta underground "9912-0001-SYS", o informante libera um arquivo secreto no
+-- VFS e desbloqueia a ferramenta BigASM no BigDev Studio.
+
+bigos.on_event("FundsSent", function(data)
+    if data.target_account == "9912-0001-SYS" and data.amount >= 50.0 and not pacote_underground_comprado then
+        pacote_underground_comprado = true
+
+        bigos.vfs_write(
+            "/home/usuario/downloads/dossie_underground.txt",
+            "=== PACOTE UNDERGROUND // CONTA 9912-0001-SYS ===\n\n" ..
+            "Pagamento confirmado: B$ " .. string.format("%.2f", data.amount) .. "\n" ..
+            "Saldo restante reportado: B$ " .. string.format("%.2f", bigos.get_balance()) .. "\n\n" ..
+            "Conforme combinado, liberamos o modulo BigASM no seu BigDev Studio.\n" ..
+            "Nao mencione esta transferencia no BigMail.\n"
+        )
+
+        bigos.unlock_dev_tool("BigAsm")
+
+        bigos.big_say(
+            "Espera ai... voce acabou de comprar um pacote pirata via TED no BigMoney 97?! E liberou o BigASM?!",
+            "Surpreso"
+        )
+
+        bigos.alert(
+            "BIGMONEY 97 // ENTREGA UNDERGROUND",
+            "Transferencia para 9912-0001-SYS confirmada!\n" ..
+            "Arquivo secreto salvo em /home/usuario/downloads/dossie_underground.txt\n" ..
+            "e ferramenta BigASM desbloqueada no BigDev Studio."
+        )
     end
 end)

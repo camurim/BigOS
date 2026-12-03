@@ -10,6 +10,7 @@ use crate::kernel::apps_registry::{BbsCategory, DownloadableItem, GamesSaveData}
 use crate::kernel::bww::{BwwBlock, BwwPage};
 use crate::kernel::dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType};
 use crate::kernel::events::KernelEvent;
+use crate::kernel::finance::{round_cents, PendingBill};
 use crate::kernel::mail::{
     EmailAttachment, EmailMessage, MailFolder, ReplyChoice, DOWNLOADS_VFS_DIR,
 };
@@ -59,6 +60,19 @@ pub enum ScriptAction {
         reason: String,
     },
     DismissMagicWord,
+    AddFunds {
+        sender: String,
+        category: String,
+        memo: String,
+        amount: f64,
+    },
+    DeductFunds {
+        recipient: String,
+        category: String,
+        memo: String,
+        amount: f64,
+    },
+    AddBill(PendingBill),
     Log(String),
 }
 
@@ -66,6 +80,7 @@ type CallbackMap = Rc<RefCell<HashMap<String, Vec<RegistryKey>>>>;
 type ActionQueue = Rc<RefCell<Vec<ScriptAction>>>;
 type SharedGamesSave = Rc<RefCell<GamesSaveData>>;
 type SharedDevChallenges = Rc<RefCell<DevChallengesRegistry>>;
+type SharedFinanceBalance = Rc<RefCell<f64>>;
 
 /// Motor de scripting Lua 5.4 (sandboxed e 100% vendored) do BigOS.
 /// Permite estender o SO com histórias, missões e eventos em `./mods/*.lua`
@@ -76,6 +91,7 @@ pub struct ScriptEngine {
     actions: ActionQueue,
     games_save: SharedGamesSave,
     dev_challenges: SharedDevChallenges,
+    finance_balance: SharedFinanceBalance,
     loaded_mods: Vec<String>,
 }
 
@@ -107,6 +123,7 @@ impl ScriptEngine {
         let games_save: SharedGamesSave = Rc::new(RefCell::new(GamesSaveData::default()));
         let dev_challenges: SharedDevChallenges =
             Rc::new(RefCell::new(DevChallengesRegistry::default()));
+        let finance_balance: SharedFinanceBalance = Rc::new(RefCell::new(150.00));
 
         let bigos_table = lua
             .create_table()
@@ -546,6 +563,118 @@ impl ScriptEngine {
                 .map_err(|e| format!("Erro expondo bigos.dismiss_magic_word: {e}"))?;
         }
 
+        // bigos.get_balance() -> number
+        {
+            let bal = Rc::clone(&finance_balance);
+            let f = lua
+                .create_function(move |_, ()| Ok(*bal.borrow()))
+                .map_err(|e| format!("Erro registrando bigos.get_balance: {e}"))?;
+            bigos_table
+                .set("get_balance", f)
+                .map_err(|e| format!("Erro expondo bigos.get_balance: {e}"))?;
+        }
+
+        // bigos.add_funds(sender, category, memo, amount)
+        {
+            let acts = Rc::clone(&actions);
+            let bal = Rc::clone(&finance_balance);
+            let f = lua
+                .create_function(
+                    move |_, (sender, category, memo, amount): (String, String, String, f64)| {
+                        if amount.is_finite() && amount > 0.0 {
+                            let amt = round_cents(amount);
+                            {
+                                let mut b = bal.borrow_mut();
+                                *b = round_cents(*b + amt);
+                            }
+                            acts.borrow_mut().push(ScriptAction::AddFunds {
+                                sender,
+                                category,
+                                memo,
+                                amount: amt,
+                            });
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(|e| format!("Erro registrando bigos.add_funds: {e}"))?;
+            bigos_table
+                .set("add_funds", f)
+                .map_err(|e| format!("Erro expondo bigos.add_funds: {e}"))?;
+        }
+
+        // bigos.deduct_funds(recipient, category, memo, amount) -> bool
+        {
+            let acts = Rc::clone(&actions);
+            let bal = Rc::clone(&finance_balance);
+            let f = lua
+                .create_function(
+                    move |_, (recipient, category, memo, amount): (String, String, String, f64)| {
+                        if !amount.is_finite() || amount <= 0.0 {
+                            return Ok(false);
+                        }
+                        let amt = round_cents(amount);
+                        let has_funds = {
+                            let mut b = bal.borrow_mut();
+                            if *b + 1e-6 >= amt {
+                                *b = round_cents(*b - amt);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        acts.borrow_mut().push(ScriptAction::DeductFunds {
+                            recipient,
+                            category,
+                            memo,
+                            amount: amt,
+                        });
+                        Ok(has_funds)
+                    },
+                )
+                .map_err(|e| format!("Erro registrando bigos.deduct_funds: {e}"))?;
+            bigos_table
+                .set("deduct_funds", f)
+                .map_err(|e| format!("Erro expondo bigos.deduct_funds: {e}"))?;
+        }
+
+        // bigos.add_bill(tabela_fatura)
+        {
+            let acts = Rc::clone(&actions);
+            let f = lua
+                .create_function(move |_, tbl: Table| {
+                    let id: String = tbl
+                        .get("id")
+                        .unwrap_or_else(|_| "bill_lua_custom".to_string());
+                    let creditor: String = tbl
+                        .get("creditor")
+                        .unwrap_or_else(|_| "Cobranca Externa".to_string());
+                    let account_target: String = tbl
+                        .get("account_target")
+                        .unwrap_or_else(|_| "0000-0000-EXT".to_string());
+                    let amount: f64 = tbl.get("amount").unwrap_or(0.0);
+                    let description: String = tbl
+                        .get("description")
+                        .unwrap_or_else(|_| "Fatura pendente".to_string());
+                    let is_overdue: bool = tbl.get("is_overdue").unwrap_or(false);
+                    if amount.is_finite() && amount > 0.0 {
+                        acts.borrow_mut().push(ScriptAction::AddBill(PendingBill {
+                            id,
+                            creditor,
+                            account_target,
+                            amount: round_cents(amount),
+                            description,
+                            is_overdue,
+                        }));
+                    }
+                    Ok(())
+                })
+                .map_err(|e| format!("Erro registrando bigos.add_bill: {e}"))?;
+            bigos_table
+                .set("add_bill", f)
+                .map_err(|e| format!("Erro expondo bigos.add_bill: {e}"))?;
+        }
+
         lua.globals()
             .set("bigos", bigos_table)
             .map_err(|e| format!("Erro registrando global bigos: {e}"))?;
@@ -556,6 +685,7 @@ impl ScriptEngine {
             actions,
             games_save,
             dev_challenges,
+            finance_balance,
             loaded_mods: Vec::new(),
         })
     }
@@ -650,6 +780,11 @@ impl ScriptEngine {
     /// Sincroniza o estado atual dos desafios de programação para `bigos.is_challenge_solved`.
     pub fn sync_dev_challenges(&self, reg: &DevChallengesRegistry) {
         *self.dev_challenges.borrow_mut() = reg.clone();
+    }
+
+    /// Sincroniza o saldo atual do BigMoney 97 para consulta síncrona em `bigos.get_balance()`.
+    pub fn sync_finance_balance(&self, balance: f64) {
+        *self.finance_balance.borrow_mut() = balance;
     }
 
     /// Dispara os callbacks Lua registrados para os eventos do frame atual
@@ -758,6 +893,10 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::MagicWordDismissed { .. } => "MagicWordDismissed",
         KernelEvent::TutorialStarted => "TutorialStarted",
         KernelEvent::TutorialCompleted { .. } => "TutorialCompleted",
+        KernelEvent::FundsReceived { .. } => "FundsReceived",
+        KernelEvent::FundsSent { .. } => "FundsSent",
+        KernelEvent::BillPaid { .. } => "BillPaid",
+        KernelEvent::InsufficientFundsAttempted { .. } => "InsufficientFundsAttempted",
         KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
 }
@@ -1276,6 +1415,46 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         KernelEvent::TutorialCompleted { skipped } => {
             tbl.set("skipped", *skipped)?;
         }
+        KernelEvent::FundsReceived {
+            sender,
+            amount,
+            memo,
+            new_balance,
+        } => {
+            tbl.set("sender", sender.as_str())?;
+            tbl.set("amount", *amount)?;
+            tbl.set("memo", memo.as_str())?;
+            tbl.set("new_balance", *new_balance)?;
+        }
+        KernelEvent::FundsSent {
+            target_account,
+            recipient,
+            amount,
+            memo,
+            new_balance,
+        } => {
+            tbl.set("target_account", target_account.as_str())?;
+            tbl.set("recipient", recipient.as_str())?;
+            tbl.set("amount", *amount)?;
+            tbl.set("memo", memo.as_str())?;
+            tbl.set("new_balance", *new_balance)?;
+        }
+        KernelEvent::BillPaid {
+            bill_id,
+            creditor,
+            amount,
+        } => {
+            tbl.set("bill_id", bill_id.as_str())?;
+            tbl.set("creditor", creditor.as_str())?;
+            tbl.set("amount", *amount)?;
+        }
+        KernelEvent::InsufficientFundsAttempted {
+            attempted_amount,
+            current_balance,
+        } => {
+            tbl.set("attempted_amount", *attempted_amount)?;
+            tbl.set("current_balance", *current_balance)?;
+        }
     }
 
     Ok(tbl)
@@ -1443,6 +1622,64 @@ mod tests {
             a,
             ScriptAction::VfsWrite { path, .. }
                 if path == "/home/usuario/sinal_audio_decodificado.txt"
+        )));
+
+        // Testa o arco financeiro do BigMoney 97: TED >= 50 para 9912-0001-SYS libera dossie + BigASM
+        engine.sync_finance_balance(100.0);
+        let finance_actions = engine.on_events(&[KernelEvent::FundsSent {
+            target_account: "9912-0001-SYS".to_string(),
+            recipient: "Conta Anonima #77".to_string(),
+            amount: 50.0,
+            memo: "Chave underground".to_string(),
+            new_balance: 100.0,
+        }]);
+        assert!(finance_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::VfsWrite { path, .. }
+                if path == "/home/usuario/downloads/dossie_underground.txt"
+        )));
+        assert!(finance_actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::UnlockDevTool(DevToolType::BigAsm)
+        )));
+    }
+
+    #[test]
+    fn finance_lua_api_supports_balance_add_deduct_and_bills() {
+        let engine = ScriptEngine::new().unwrap();
+        engine.sync_finance_balance(150.0);
+
+        engine
+            .eval_script(
+                "finance_api_test.lua",
+                r#"
+                assert(bigos.get_balance() == 150.0)
+                bigos.add_funds("RH", "Honorarios", "Bonus", 50.0)
+                assert(bigos.get_balance() == 200.0)
+                local ok = bigos.deduct_funds("Loja", "Software", "Disco", 75.0)
+                assert(ok == true)
+                assert(bigos.get_balance() == 125.0)
+                local fail = bigos.deduct_funds("Loja", "Software", "Caro", 500.0)
+                assert(fail == false)
+                bigos.add_bill({
+                    id = "bill_mod_01",
+                    creditor = "Provedor X",
+                    account_target = "8888-0001-NET",
+                    amount = 30.0,
+                    description = "Taxa extra"
+                })
+                "#,
+            )
+            .unwrap();
+
+        let actions = engine.drain_actions();
+        assert!(actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::AddFunds { amount, .. } if (*amount - 50.0).abs() < 0.01
+        )));
+        assert!(actions.iter().any(|a| matches!(
+            a,
+            ScriptAction::AddBill(bill) if bill.id == "bill_mod_01"
         )));
     }
 }

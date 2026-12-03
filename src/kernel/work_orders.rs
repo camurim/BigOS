@@ -32,7 +32,7 @@ impl WorkOrderStatus {
 }
 
 /// Uma demanda de trabalho / tarefa narrativa atribuída ao jogador.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkOrder {
     pub id: String,
     pub title: String,
@@ -41,11 +41,13 @@ pub struct WorkOrder {
     pub description: String,
     pub status: WorkOrderStatus,
     pub expected_filename_hint: Option<String>,
+    #[serde(default)]
+    pub reward_amount: Option<f64>,
     pub reward_or_note: String,
 }
 
 /// Banco persistente de demandas de trabalho do `BigKernel` (`/sys/work_orders.json`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorkOrdersDatabase {
     pub orders: Vec<WorkOrder>,
 }
@@ -72,8 +74,9 @@ impl WorkOrdersDatabase {
                     .to_string(),
                 status: WorkOrderStatus::Active,
                 expected_filename_hint: Some("relatorio_pendente.txt".to_string()),
+                reward_amount: Some(85.00),
                 reward_or_note:
-                    "Nota: Entrega obrigatoria antes do fechamento do expediente (18h)."
+                    "Recompensa: B$ 85,00 creditados no BigMoney 97 apos entrega."
                         .to_string(),
             }],
         }

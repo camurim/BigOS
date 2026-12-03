@@ -229,6 +229,28 @@ pub enum KernelEvent {
     TutorialCompleted {
         skipped: bool,
     },
+    FundsReceived {
+        sender: String,
+        amount: f64,
+        memo: String,
+        new_balance: f64,
+    },
+    FundsSent {
+        target_account: String,
+        recipient: String,
+        amount: f64,
+        memo: String,
+        new_balance: f64,
+    },
+    BillPaid {
+        bill_id: String,
+        creditor: String,
+        amount: f64,
+    },
+    InsufficientFundsAttempted {
+        attempted_amount: f64,
+        current_balance: f64,
+    },
     FactoryResetRequested,
 }
 

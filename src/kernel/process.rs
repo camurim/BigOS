@@ -20,6 +20,7 @@ pub enum AppKind {
     BigDev,
     MagicWord,
     WorkOrders,
+    Finance,
     Settings,
     Assistant,
     About,
@@ -56,6 +57,7 @@ impl AppKind {
             AppKind::BigDev => "BigDev Studio 97".to_string(),
             AppKind::MagicWord => "System Security Interface — v4.0.5".to_string(),
             AppKind::WorkOrders => "Minhas Demandas - Quadro de Tarefas".to_string(),
+            AppKind::Finance => "BigMoney 97 - Gestao Financeira".to_string(),
             AppKind::Assistant => "Big - Assistente Virtual".to_string(),
             AppKind::About => "Sobre o BigOS".to_string(),
         }
@@ -79,6 +81,7 @@ impl AppKind {
             AppKind::BigDev => [820.0, 520.0],
             AppKind::MagicWord => [580.0, 440.0],
             AppKind::WorkOrders => [580.0, 420.0],
+            AppKind::Finance => [680.0, 465.0],
             AppKind::Assistant => [430.0, 380.0],
             AppKind::About => [390.0, 260.0],
         }
@@ -102,6 +105,7 @@ impl AppKind {
             AppKind::BigDev => "bigdev",
             AppKind::MagicWord => "magicword",
             AppKind::WorkOrders => "bigtasks",
+            AppKind::Finance => "bigmoney",
             AppKind::Assistant => "big-assistant",
             AppKind::About => "big-about",
         }
@@ -169,6 +173,7 @@ impl ProcessManager {
                 | AppKind::BigDev
                 | AppKind::MagicWord
                 | AppKind::WorkOrders
+                | AppKind::Finance
         ) {
             if let Some(existing_id) = self.windows.iter().find(|w| w.app == app).map(|w| w.id) {
                 self.restore_and_focus(existing_id);

@@ -351,6 +351,40 @@ pub fn show_taskbar(
                                 kernel.dispatch(SystemCommand::OpenApp(AppKind::ResourceMonitor));
                             }
 
+                            // Indicador clicável de saldo BigBucks (abre BigMoney 97)
+                            let bal_text = crate::kernel::finance::format_bigbucks(kernel.finance.balance);
+                            let (bal_rect, bal_resp) =
+                                ui.allocate_exact_size(Vec2::new(82.0, 24.0), Sense::click());
+                            let bal_fill = if bal_resp.hovered() {
+                                surface_light
+                            } else {
+                                surface_dark
+                            };
+                            draw_bevel_rect(ui.painter(), bal_rect, bal_fill, false, true);
+                            let bal_color = if kernel.finance.balance <= 40.0 {
+                                egui::Color32::from_rgb(210, 44, 44)
+                            } else if app.dark_mode {
+                                egui::Color32::from_rgb(122, 234, 148)
+                            } else {
+                                egui::Color32::from_rgb(18, 96, 48)
+                            };
+                            ui.painter().text(
+                                bal_rect.center(),
+                                Align2::CENTER_CENTER,
+                                &bal_text,
+                                FontId::new(10.5, FontFamily::Monospace),
+                                bal_color,
+                            );
+                            if bal_resp
+                                .on_hover_text(format!(
+                                    "BigMoney 97 — Conta {} | Saldo: {} (Clique para abrir)",
+                                    kernel.finance.account_number, bal_text
+                                ))
+                                .clicked()
+                            {
+                                kernel.dispatch(SystemCommand::OpenApp(AppKind::Finance));
+                            }
+
                             // Indicador piscante de glitch narrativo (clique abre o BigDefender 97)
                             if kernel.antivirus.system_glitched {
                                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(220));
