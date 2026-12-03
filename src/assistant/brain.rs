@@ -724,6 +724,22 @@ impl BigBrain {
                         Self::default_replies(),
                     );
                 }
+                KernelEvent::TutorialCompleted { skipped: true } => {
+                    self.adjust_patience(-5);
+                    self.say(
+                        BigMood::Sarcastico,
+                        "Ah, o famoso 'eu ja sei mexer em tudo'. Depois nao venha chorar quando travar o kernel.",
+                        Self::default_replies(),
+                    );
+                }
+                KernelEvent::TutorialCompleted { skipped: false } => {
+                    self.adjust_patience(8);
+                    self.say(
+                        BigMood::Surpreso,
+                        "Muito bem, voce sobreviveu ao BigTour 97! Agora vai explorar o sistema — mas fica longe de /sys/.segredo.",
+                        Self::default_replies(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -1120,5 +1136,11 @@ mod tests {
             method: "magic_word".to_string(),
         }]);
         assert!(brain.current_speech.contains("por favor"));
+
+        brain.on_events(&[KernelEvent::TutorialCompleted { skipped: true }]);
+        assert!(brain.current_speech.contains("travar o kernel"));
+
+        brain.on_events(&[KernelEvent::TutorialCompleted { skipped: false }]);
+        assert!(brain.current_speech.contains("BigTour 97"));
     }
 }

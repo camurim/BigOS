@@ -2,6 +2,23 @@ use egui::Color32;
 use serde::{Deserialize, Serialize};
 
 pub const APPEARANCE_VFS_PATH: &str = "/sys/appearance.json";
+pub const USER_PREFS_VFS_PATH: &str = "/sys/user_prefs.json";
+
+/// Preferências persistentes do usuário no BigOS (`/sys/user_prefs.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct UserPrefs {
+    pub tutorial_completed: bool,
+}
+
+impl UserPrefs {
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        serde_json::from_str(json).map_err(|e| e.to_string())
+    }
+}
 
 /// Padrões procedurais retrô desenhados via `egui::Painter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

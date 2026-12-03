@@ -18,6 +18,7 @@ enum ActiveSubmenu {
     Programs,
     Documents,
     Settings,
+    Help,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,8 +104,8 @@ impl StartMenuState {
         let menu_w = 224.0;
         let row_h = 28.0;
         let sep_h = 10.0;
-        // 6 itens + 1 separador + margens
-        let menu_h = 8.0 + row_h * 6.0 + sep_h + 6.0;
+        // 7 itens + 1 separador + margens
+        let menu_h = 8.0 + row_h * 7.0 + sep_h + 6.0;
 
         let menu_pos = Pos2::new(
             desktop_rect.left() + 4.0,
@@ -117,6 +118,7 @@ impl StartMenuState {
         let mut programs_row_y = menu_pos.y + 4.0;
         let mut docs_row_y = menu_pos.y + 4.0 + row_h;
         let mut settings_row_y = menu_pos.y + 4.0 + row_h * 2.0;
+        let mut help_row_y = menu_pos.y + 4.0 + row_h * 3.0;
 
         Area::new(Id::new("bigos_start_menu"))
             .order(Order::Foreground)
@@ -204,6 +206,23 @@ impl StartMenuState {
                 );
                 if cfg_resp.hovered() || cfg_resp.clicked() {
                     self.active_submenu = ActiveSubmenu::Settings;
+                }
+                y += row_h;
+
+                // 3b. Ajuda -> submenu (Tour pelo BigOS)
+                help_row_y = y;
+                let help_rect =
+                    Rect::from_min_size(Pos2::new(item_x, y), Vec2::new(item_w, row_h));
+                let help_resp = draw_menu_row(
+                    ui,
+                    help_rect,
+                    "[?]",
+                    "Ajuda",
+                    true,
+                    self.active_submenu == ActiveSubmenu::Help,
+                );
+                if help_resp.hovered() || help_resp.clicked() {
+                    self.active_submenu = ActiveSubmenu::Help;
                 }
                 y += row_h;
 
@@ -746,6 +765,34 @@ impl StartMenuState {
                             .clicked()
                         {
                             kernel.dispatch(SystemCommand::RequestFactoryReset);
+                            self.close();
+                        }
+                    });
+            }
+            ActiveSubmenu::Help => {
+                let sub_w = 212.0;
+                let sub_h = 8.0 + row_h;
+                let sub_pos = Pos2::new(
+                    menu_rect.right() - 2.0,
+                    help_row_y.min(desktop_rect.bottom() - sub_h),
+                );
+                let sub_rect = Rect::from_min_size(sub_pos, Vec2::new(sub_w, sub_h));
+                submenu_rect_drawn = Some(sub_rect);
+
+                Area::new(Id::new("bigos_start_submenu_help"))
+                    .order(Order::Foreground)
+                    .fixed_pos(sub_pos)
+                    .show(ctx, |ui| {
+                        ui.allocate_rect(sub_rect, Sense::hover());
+                        draw_bevel_rect(ui.painter(), sub_rect, surface, true, true);
+
+                        let r1 = Rect::from_min_size(
+                            Pos2::new(sub_rect.left() + 4.0, sub_rect.top() + 4.0),
+                            Vec2::new(sub_w - 8.0, row_h),
+                        );
+                        if draw_menu_row(ui, r1, "[?]", "Tour pelo BigOS", false, false).clicked()
+                        {
+                            kernel.dispatch(SystemCommand::StartTutorial);
                             self.close();
                         }
                     });

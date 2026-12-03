@@ -76,7 +76,7 @@ Os aplicativos do BigOS emitem eventos no `EventBus` usando seus nomes de proces
 | **BigAmp 97** | `bigamp` | `/home/usuario/musicas/*.bmusic` | `bigos.play_music`, `bigos.stop_music`, `MusicStarted`, `MusicStopped`, `MusicCueTriggered`, formato `.bmusic` |
 | **BigDev Studio** | `bigdev` | `/sys/dev_progress.json` | `bigos.unlock_dev_tool`, `bigos.register_dev_challenge`, `bigos.open_dev_challenge`, `bigos.is_challenge_solved`, `DevChallengeSolved` |
 | **MagicWord (Sec. Sim)** | `magicword` | Assets embutidos (PNG/WAV) | `bigos.trigger_magic_word`, `bigos.dismiss_magic_word`, `MagicWordTriggered`, `MagicWordDismissed`, `MagicWordEasterEgg` |
-| **Painel de Controle** | `bigstyle` | `/sys/appearance.json` | `AppearanceChanged` |
+| **Painel de Controle** | `bigstyle` | `/sys/appearance.json`, `/sys/user_prefs.json` | `AppearanceChanged`, `TutorialStarted`, `TutorialCompleted` |
 | **Assistente Big** | `big-assistant` | — | `bigos.big_say`, `BigSummoned`, `BigCommentRequested` |
 
 ---
@@ -488,7 +488,9 @@ Todo callback recebe `data` com o campo `data.type` (igual ao nome do evento) ma
 | `BigSummoned` | *(apenas `type`)* | Ao clicar em **Chamar o Big** no Menu Iniciar. |
 | `CoffeeBreakChosen` | *(apenas `type`)* | Ao confirmar a opção de café no modal de desligamento. |
 | `AppearanceChanged` | `theme_name` (`string`), `is_ugly` (`bool`) | Ao aplicar tema/aparência no Painel de Controle. |
-| `BigCommentRequested` | `text` (`string`) | Quando um `.bgame` chama `game.big_comment(texto)`. |
+| `BigCommentRequested` | `text` (`string`) | Quando um `.bgame` ou `.bmusic` solicita comentário do Big. |
+| `TutorialStarted` | *(apenas `type`)* | Quando o tutorial interativo **BigTour 97** é iniciado (Menu Ajuda ou comando `tour`). |
+| `TutorialCompleted` | `skipped` (`bool`) | Ao concluir todos os 6 passos ou pular (`ESC`) o **BigTour 97** (persiste em `/sys/user_prefs.json`). |
 
 ### Terminal (`bigsh`) e VFS
 | Evento | Campos em `data` | Quando dispara |

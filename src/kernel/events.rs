@@ -27,6 +27,7 @@ pub enum SystemCommand {
     ArrangeWindows,
     RequestShutdown,
     RequestFactoryReset,
+    StartTutorial,
     ApplyAppearance(SystemAppearance),
     Log(String),
 }
@@ -223,6 +224,10 @@ pub enum KernelEvent {
     },
     MagicWordDismissed {
         method: String,
+    },
+    TutorialStarted,
+    TutorialCompleted {
+        skipped: bool,
     },
     FactoryResetRequested,
 }

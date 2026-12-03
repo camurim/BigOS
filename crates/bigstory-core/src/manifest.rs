@@ -40,6 +40,10 @@ pub struct BigOsManifest {
     pub events: Vec<EventContract>,
     pub lua_api: Vec<LuaFunctionContract>,
     pub vfs_directories: Vec<String>,
+    #[serde(default)]
+    pub installable_app_ids: Vec<String>,
+    #[serde(default)]
+    pub bbs_categories: Vec<String>,
     pub constraints: Vec<String>,
 }
 
@@ -95,6 +99,7 @@ impl BigOsManifest {
                 app("BigArcade", "bigarcade", "Runtime de minigames 2D interpretados em Lua (.bgame)."),
                 app("Painel de Aparencia", "bigstyle", "Personalizacao de temas (BigOS Padrao, IRIX Indigo, Amiga Workbench, Terminal Fosforo, Hot Dog Stand)."),
                 app("Assistente Big", "big-assistant", "Assistente virtual ranzinza/sarcastico conectado ao EventBus com balao flutuante."),
+                app("Sobre o BigOS", "big-about", "Janela informativa sobre o sistema operacional BigOS."),
             ],
             events: vec![
                 ev("SystemBooted", &["is_restart"], "Ao concluir o boot frio ou reinicio."),
@@ -106,6 +111,7 @@ impl BigOsManifest {
                 ev("BigSummoned", &[], "Ao clicar em Chamar o Big."),
                 ev("CoffeeBreakChosen", &[], "Ao escolher pausa pro cafe no modal de desligamento."),
                 ev("AppearanceChanged", &["theme_name", "is_ugly"], "Ao aplicar tema no Painel de Aparencia."),
+                ev("BigCommentRequested", &["text"], "Quando um .bgame ou .bmusic solicita um comentario do Big."),
                 ev("CommandExecuted", &["command", "args", "cwd", "success"], "Apos executar comando no Terminal bigsh."),
                 ev("FileRead", &["path", "success"], "Ao ler arquivo no VFS."),
                 ev("FileWritten", &["path"], "Ao gravar arquivo ou pasta no VFS."),
@@ -147,6 +153,8 @@ impl BigOsManifest {
                 ev("MagicWordCloseBlocked", &["attempt"], "Quando usuario tenta fechar janela do MagicWord."),
                 ev("MagicWordEasterEgg", &["kind"], "Quando easter egg do MagicWord e acionado."),
                 ev("MagicWordDismissed", &["method"], "Quando o MagicWord e encerrado."),
+                ev("TutorialStarted", &[], "Quando o tutorial interativo BigTour 97 e iniciado."),
+                ev("TutorialCompleted", &["skipped"], "Ao concluir ou pular o BigTour 97 (salvo em /sys/user_prefs.json)."),
             ],
             lua_api: vec![
                 func("on_event", "bigos.on_event(event_name, function(data) ... end)", "nil", "Registra listener no EventBus (aceita '*' para todos)."),
@@ -156,26 +164,26 @@ impl BigOsManifest {
                 func("show_alert", "bigos.show_alert(titulo, mensagem)", "nil", "Alias de bigos.alert."),
                 func("vfs_write", "bigos.vfs_write(caminho, conteudo)", "nil", "Grava ou sobrescreve arquivo no VFS em memoria."),
                 func("open_file", "bigos.open_file(caminho)", "nil", "Abre arquivo do VFS no Bloco de Notas."),
-                func("send_email", "bigos.send_email(tabela_email)", "nil", "Entrega e-mail imediatamente no BigMail."),
-                func("schedule_email", "bigos.schedule_email(delay_secs, tabela_email)", "nil", "Agenda e-mail no BigMail apos N segundos."),
-                func("add_bbs_file", "bigos.add_bbs_file(tabela_item)", "nil", "Adiciona arquivo baixavel na BBBS."),
-                func("register_bww_page", "bigos.register_bww_page(url, tabela_pagina)", "nil", "Cria ou atualiza pagina bww:// no BigoBrowser."),
-                func("register_threat", "bigos.register_threat(tabela_definicao)", "nil", "Registra assinatura de virus no BigDefender 97."),
+                func("send_email", "bigos.send_email({ id?, sender_name?, sender_address?, subject?, timestamp?, body, folder?, starred?, attachments?, reply_options? })", "nil", "Entrega e-mail imediatamente no BigMail (folder: Inbox|Sent|Drafts|Trash|Spam)."),
+                func("schedule_email", "bigos.schedule_email(delay_secs, { id?, sender_name?, sender_address?, subject?, timestamp?, body, folder?, starred?, attachments?, reply_options? })", "nil", "Agenda e-mail no BigMail apos N segundos."),
+                func("add_bbs_file", "bigos.add_bbs_file({ id?, category?, filename, size_kb?, description?, target_vfs_path?, payload_content?, unlocks_app? })", "nil", "Adiciona arquivo baixavel na BBBS (category: Utilitarios | Internet & Rede | Jogos & Lazer | Documentos Confidenciais)."),
+                func("register_bww_page", "bigos.register_bww_page(url, { title?, body?, blocks?: [{ type: heading|subheading|paragraph|banner|link|download|divider, ... }] })", "nil", "Cria ou atualiza pagina bww:// no BigoBrowser."),
+                func("register_threat", "bigos.register_threat({ threat_id, threat_name?, severity?, signature_pattern?, description?, can_cure? })", "nil", "Registra assinatura de virus no BigDefender 97 (severity: Baixa | Alta | Critica)."),
                 func("infect_file", "bigos.infect_file(vfs_path, threat_id, payload_extra?)", "nil", "Injeta assinatura de virus em arquivo do VFS."),
-                func("set_system_glitched", "bigos.set_system_glitched(ativo, intensidade?)", "nil", "Ativa/desativa overlay CRT de glitch narrativo."),
-                func("spawn_process", "bigos.spawn_process({ name, cpu, ram_kb, can_kill })", "nil", "Injeta processo narrativo no BigMonitor 97."),
+                func("set_system_glitched", "bigos.set_system_glitched(ativo, intensidade?)", "nil", "Ativa/desativa overlay CRT de glitch narrativo (intensidade 0.05..1.0, padrao 0.45)."),
+                func("spawn_process", "bigos.spawn_process({ name, cpu?, ram_kb?, can_kill? })", "nil", "Injeta processo narrativo no BigMonitor 97 (padrao cpu=50, ram_kb=8192, can_kill=true)."),
                 func("kill_process", "bigos.kill_process(process_name)", "nil", "Remove processo narrativo pelo nome."),
-                func("set_resource_stress", "bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb?)", "nil", "Aplica ou remove carga anonima de CPU/RAM."),
+                func("set_resource_stress", "bigos.set_resource_stress(stress_id, cpu_extra, ram_extra_kb?)", "nil", "Aplica ou remove carga anonima de CPU/RAM (passe 0, 0 para remover)."),
                 func("play_music", "bigos.play_music(vfs_path)", "nil", "Abre o BigAmp 97 e toca faixa .bmusic do VFS."),
                 func("stop_music", "bigos.stop_music()", "nil", "Para a musica atual no BigAmp 97."),
-                func("unlock_app", "bigos.unlock_app(app_id)", "nil", "Desbloqueia app/modulo no registro do sistema."),
+                func("unlock_app", "bigos.unlock_app(app_id)", "nil", "Desbloqueia app/modulo no InstalledAppsRegistry (ex: bigobrowser, big_mines, big_snake, bigdev_basic)."),
                 func("unlock_dev_tool", "bigos.unlock_dev_tool(tool_name)", "nil", "Desbloqueia BigFlow, BigBasic, BigRad ou BigAsm no BigDev Studio."),
-                func("register_dev_challenge", "bigos.register_dev_challenge(tabela_desafio)", "nil", "Registra desafio de programacao no BigDev Studio."),
+                func("register_dev_challenge", "bigos.register_dev_challenge({ id, title?, briefing?, tool?, input?, expected_output?, starter_code?, manual_hint? })", "nil", "Registra desafio de programacao no BigDev Studio (tool: BigFlow|BigBasic|BigRad|BigAsm)."),
                 func("open_dev_challenge", "bigos.open_dev_challenge(challenge_id)", "nil", "Abre o BigDev Studio diretamente no desafio especificado."),
                 func("is_challenge_solved", "bigos.is_challenge_solved(challenge_id)", "boolean", "Retorna true se o desafio ja foi concluido."),
                 func("get_game_high_score", "bigos.get_game_high_score(game_id)", "number", "Retorna maior pontuacao registrada do jogo."),
                 func("is_game_milestone_done", "bigos.is_game_milestone_done(game_id, milestone_id)", "boolean", "Retorna true se o marco do jogo foi concluido."),
-                func("trigger_magic_word", "bigos.trigger_magic_word(opcoes?)", "nil", "Aciona o aplicativo/virus falso MagicWord."),
+                func("trigger_magic_word", "bigos.trigger_magic_word(reason_ou_tabela?: { immediate?, reason? })", "nil", "Aciona o aplicativo/virus falso MagicWord."),
                 func("dismiss_magic_word", "bigos.dismiss_magic_word()", "nil", "Encerra o MagicWord imediatamente."),
             ],
             vfs_directories: vec![
@@ -186,6 +194,22 @@ impl BigOsManifest {
                 "/home/usuario/downloads".to_string(),
                 "/home/usuario/musicas".to_string(),
                 "/sys/quarantine".to_string(),
+            ],
+            installable_app_ids: vec![
+                "bigobrowser".to_string(),
+                "big_mines".to_string(),
+                "big_snake".to_string(),
+                "bigdev".to_string(),
+                "bigdev_flow".to_string(),
+                "bigdev_basic".to_string(),
+                "bigdev_rad".to_string(),
+                "bigdev_asm".to_string(),
+            ],
+            bbs_categories: vec![
+                "Utilitarios".to_string(),
+                "Internet & Rede".to_string(),
+                "Jogos & Lazer".to_string(),
+                "Documentos Confidenciais".to_string(),
             ],
             constraints: vec![
                 "A VM Lua do BigOS e sandboxed: bibliotecas io, os, package/require e debug NAO existem.".to_string(),
@@ -225,7 +249,20 @@ impl BigOsManifest {
             let _ = writeln!(out, "- `{}` -> {}: {}", f.signature, f.returns, f.description);
         }
 
-        let _ = writeln!(out, "\n## 5. Restricoes Inviolaveis do Sandbox:");
+        if !self.installable_app_ids.is_empty() {
+            let _ = writeln!(
+                out,
+                "\n## 5. IDs de Aplicativos/Modulos Instalaveis (`unlock_app` / `unlocks_app`):"
+            );
+            let _ = writeln!(out, "- {}", self.installable_app_ids.join(", "));
+        }
+
+        if !self.bbs_categories.is_empty() {
+            let _ = writeln!(out, "\n## 6. Categorias Validas da BBBS:");
+            let _ = writeln!(out, "- {}", self.bbs_categories.join(", "));
+        }
+
+        let _ = writeln!(out, "\n## 7. Restricoes Inviolaveis do Sandbox:");
         for c in &self.constraints {
             let _ = writeln!(out, "- {c}");
         }

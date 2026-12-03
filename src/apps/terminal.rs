@@ -266,6 +266,7 @@ impl TerminalState {
                 self.lines.push("  whoami                - Identifica o usuario atual".to_string());
                 self.lines.push("  neofetch              - Especificacoes da estacao BigOS".to_string());
                 self.lines.push("  elogiar-big           - Envia um elogio oficial ao Big".to_string());
+                self.lines.push("  tour                  - Abre o tutorial interativo BigTour 97".to_string());
                 self.lines.push("  bigobrowser           - Abre o BigoBrowser 1.0 (se instalado)".to_string());
                 self.lines.push("  play <arq.bgame>      - Executa minigame Lua no BigArcade".to_string());
                 self.lines.push("  ps / logs / events    - Processos, logs e EventBus".to_string());
@@ -274,6 +275,11 @@ impl TerminalState {
             }
             "pwd" => {
                 self.lines.push(self.cwd.clone());
+            }
+            "tour" => {
+                self.lines
+                    .push("Iniciando BigTour 97 — Tutorial Interativo do BigOS...".to_string());
+                kernel.dispatch(crate::kernel::events::SystemCommand::StartTutorial);
             }
             "whoami" => {
                 self.lines.push(

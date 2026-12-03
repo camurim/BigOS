@@ -9,7 +9,7 @@ use crate::kernel::antivirus::{AntivirusDatabase, AV_DEFS_VFS_PATH};
 use crate::kernel::apps_registry::{
     GamesSaveData, InstalledAppsRegistry, GAMES_SAVE_VFS_PATH, INSTALLED_APPS_VFS_PATH,
 };
-use crate::kernel::config::{SystemAppearance, APPEARANCE_VFS_PATH};
+use crate::kernel::config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, USER_PREFS_VFS_PATH};
 use crate::kernel::dev_challenges::{DevChallengesRegistry, DEV_PROGRESS_VFS_PATH};
 use crate::kernel::events::{KernelEvent, SystemCommand};
 use crate::kernel::scripting::{ScriptAction, ScriptEngine};
@@ -23,6 +23,7 @@ use crate::ui::start_menu::{
 };
 use crate::ui::theme::{apply_appearance, apply_retro_theme};
 use crate::ui::toolchest::{show_taskbar, ToolchestState};
+use crate::ui::tutorial::{TutorialRegions, TutorialState};
 use crate::ui::window::show_os_window;
 
 /// Máquina de estados do ciclo de vida da sessão do BigOS.
@@ -48,17 +49,19 @@ pub struct BigOsApp {
     shutdown_modal: ShutdownModalState,
     factory_reset_modal: FactoryResetModalState,
     shutdown_screen: ShutdownScreenState,
+    tutorial: TutorialState,
     apps: AppRegistry,
     assistant: BigAssistant,
 }
 
 impl BigOsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let app = Self::build_fresh_session(false, None, None, None, None, None);
+        let app = Self::build_fresh_session(false, None, None, None, None, None, None);
         apply_retro_theme(&cc.egui_ctx, &app.kernel.appearance);
         app
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_fresh_session(
         is_restart: bool,
         persisted_appearance: Option<SystemAppearance>,
@@ -66,6 +69,7 @@ impl BigOsApp {
         persisted_games: Option<GamesSaveData>,
         persisted_antivirus: Option<AntivirusDatabase>,
         persisted_dev: Option<DevChallengesRegistry>,
+        persisted_prefs: Option<UserPrefs>,
     ) -> Self {
         let mut kernel = BigKernel::new();
         if let Some(saved) = persisted_appearance {
@@ -99,6 +103,12 @@ impl BigOsApp {
                 let _ = kernel.vfs.write_system_file(DEV_PROGRESS_VFS_PATH, &json);
             }
             kernel.dev_challenges = saved_dev;
+        }
+        if let Some(saved_prefs) = persisted_prefs {
+            if let Ok(json) = saved_prefs.to_json() {
+                let _ = kernel.vfs.write_system_file(USER_PREFS_VFS_PATH, &json);
+            }
+            kernel.user_prefs = saved_prefs;
         }
         let mut assistant = BigAssistant::new();
         let mut alerts = Vec::new();
@@ -143,6 +153,7 @@ impl BigOsApp {
             shutdown_modal: ShutdownModalState::default(),
             factory_reset_modal: FactoryResetModalState::default(),
             shutdown_screen: ShutdownScreenState::default(),
+            tutorial: TutorialState::default(),
             apps: AppRegistry::default(),
             assistant,
         }
@@ -185,6 +196,13 @@ impl BigOsApp {
             .ok()
             .and_then(|json| DevChallengesRegistry::from_json(&json).ok())
             .or_else(|| Some(self.kernel.dev_challenges.clone()));
+        let saved_prefs = self
+            .kernel
+            .vfs
+            .read_file(USER_PREFS_VFS_PATH)
+            .ok()
+            .and_then(|json| UserPrefs::from_json(&json).ok())
+            .or_else(|| Some(self.kernel.user_prefs.clone()));
 
         *self = Self::build_fresh_session(
             true,
@@ -193,6 +211,7 @@ impl BigOsApp {
             saved_games,
             saved_av,
             saved_dev,
+            saved_prefs,
         );
         apply_appearance(ctx, &self.kernel.appearance);
     }
@@ -200,7 +219,7 @@ impl BigOsApp {
     fn factory_reset_session(&mut self, ctx: &Context) {
         // Restaura completamente o computador ao estado original de fábrica,
         // descartando todas as personalizações, apps instalados, saves, VFS e AV.
-        *self = Self::build_fresh_session(false, None, None, None, None, None);
+        *self = Self::build_fresh_session(false, None, None, None, None, None, None);
         self.kernel.system_log.push(
             "[BOOT] Restauracao de fabrica concluida: sistema restaurado ao estado original."
                 .to_string(),
@@ -502,6 +521,36 @@ impl eframe::App for BigOsApp {
             return;
         }
 
+        // 8c. Tutorial Interativo de Primeira Execução (BigTour 97)
+        let screen_rect = ctx.screen_rect();
+        let regions = TutorialRegions {
+            screen_rect,
+            desktop_rect,
+            start_btn_rect,
+            taskbar_right_rect: egui::Rect::from_min_max(
+                egui::Pos2::new(screen_rect.right() - 208.0, screen_rect.bottom() - 34.0),
+                screen_rect.max,
+            ),
+            assistant_rect: egui::Rect::from_min_max(
+                egui::Pos2::new(desktop_rect.right() - 250.0, desktop_rect.bottom() - 180.0),
+                desktop_rect.max,
+            ),
+            desktop_icons_rect: egui::Rect::from_min_size(
+                egui::Pos2::new(desktop_rect.left() + 190.0, desktop_rect.top() + 14.0),
+                egui::Vec2::new(110.0, 320.0),
+            ),
+            terminal_icon_rect: egui::Rect::from_min_size(
+                egui::Pos2::new(desktop_rect.left() + 190.0, desktop_rect.top() + 14.0),
+                egui::Vec2::new(96.0, 86.0),
+            ),
+            mail_bbs_rect: egui::Rect::from_min_size(
+                self.toolchest.pos,
+                egui::Vec2::new(166.0, 224.0),
+            ),
+        };
+        self.tutorial
+            .show(ctx, dt as f32, regions, &mut self.kernel);
+
         // 9. Processa comandos, promove eventos do frame e notifica ouvintes (Big + Mods Lua)
         let closed = self.kernel.tick();
         if !closed.is_empty() {
@@ -521,6 +570,19 @@ impl eframe::App for BigOsApp {
                 .any(|ev| matches!(ev, KernelEvent::FactoryResetRequested))
             {
                 self.factory_reset_modal.open();
+            }
+            if frame_events
+                .iter()
+                .any(|ev| matches!(ev, KernelEvent::SystemBooted { .. }))
+                && !self.kernel.user_prefs.tutorial_completed
+            {
+                self.tutorial.schedule_auto_start();
+            }
+            if frame_events
+                .iter()
+                .any(|ev| matches!(ev, KernelEvent::TutorialStarted))
+            {
+                self.tutorial.start();
             }
 
             self.assistant.on_events(&frame_events);

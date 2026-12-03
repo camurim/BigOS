@@ -756,6 +756,8 @@ fn event_type_name(ev: &KernelEvent) -> &'static str {
         KernelEvent::MagicWordCloseBlocked { .. } => "MagicWordCloseBlocked",
         KernelEvent::MagicWordEasterEgg { .. } => "MagicWordEasterEgg",
         KernelEvent::MagicWordDismissed { .. } => "MagicWordDismissed",
+        KernelEvent::TutorialStarted => "TutorialStarted",
+        KernelEvent::TutorialCompleted { .. } => "TutorialCompleted",
         KernelEvent::FactoryResetRequested => "FactoryResetRequested",
     }
 }
@@ -1197,6 +1199,7 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         }
         KernelEvent::AntivirusScanFinished
         | KernelEvent::SystemLoadNormalized
+        | KernelEvent::TutorialStarted
         | KernelEvent::FactoryResetRequested => {}
         KernelEvent::SystemOverloaded {
             cpu_percent,
@@ -1269,6 +1272,9 @@ fn event_to_lua_table(lua: &Lua, ev: &KernelEvent) -> mlua::Result<Table> {
         }
         KernelEvent::MagicWordDismissed { method } => {
             tbl.set("method", method.as_str())?;
+        }
+        KernelEvent::TutorialCompleted { skipped } => {
+            tbl.set("skipped", *skipped)?;
         }
     }
 

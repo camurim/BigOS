@@ -20,7 +20,7 @@ use apps_registry::{
     INSTALLED_APPS_VFS_PATH,
 };
 use bww::{BwwPage, BwwRegistry};
-use config::{SystemAppearance, APPEARANCE_VFS_PATH};
+use config::{SystemAppearance, UserPrefs, APPEARANCE_VFS_PATH, USER_PREFS_VFS_PATH};
 use dev_challenges::{DevChallenge, DevChallengesRegistry, DevToolType, DEV_PROGRESS_VFS_PATH};
 use events::{EventBus, KernelEvent, SystemCommand};
 use mail::{EmailMessage, MailDatabase, ScheduledEmail, MAIL_DB_VFS_PATH};
@@ -38,6 +38,7 @@ pub struct BigKernel {
     pub vfs: VirtualFileSystem,
     pub processes: ProcessManager,
     pub appearance: SystemAppearance,
+    pub user_prefs: UserPrefs,
     pub mail: MailDatabase,
     pub installed_apps: InstalledAppsRegistry,
     pub games_save: GamesSaveData,
@@ -72,6 +73,11 @@ impl BigKernel {
             .ok()
             .and_then(|json| SystemAppearance::from_json(&json).ok())
             .unwrap_or_default();
+        let user_prefs = vfs
+            .read_file(USER_PREFS_VFS_PATH)
+            .ok()
+            .and_then(|json| UserPrefs::from_json(&json).ok())
+            .unwrap_or_default();
         let mail = vfs
             .read_file(MAIL_DB_VFS_PATH)
             .ok()
@@ -103,6 +109,7 @@ impl BigKernel {
             vfs,
             processes: ProcessManager::new(),
             appearance,
+            user_prefs,
             mail,
             installed_apps,
             games_save,
@@ -147,6 +154,23 @@ impl BigKernel {
         if let Ok(json) = self.mail.to_json() {
             let _ = self.vfs.write_system_file(MAIL_DB_VFS_PATH, &json);
         }
+    }
+
+    /// Persiste `/sys/user_prefs.json` no VFS.
+    pub fn save_user_prefs(&mut self) {
+        if let Ok(json) = self.user_prefs.to_json() {
+            let _ = self.vfs.write_system_file(USER_PREFS_VFS_PATH, &json);
+        }
+    }
+
+    /// Marca o tutorial BigTour 97 como concluído/pulado, persiste e emite `TutorialCompleted`.
+    pub fn complete_tutorial(&mut self, skipped: bool) {
+        self.user_prefs.tutorial_completed = true;
+        self.save_user_prefs();
+        self.system_log.push(format!(
+            "[TOUR] BigTour 97 encerrado (pulado={skipped}) e salvo em {USER_PREFS_VFS_PATH}."
+        ));
+        self.events.emit(KernelEvent::TutorialCompleted { skipped });
     }
 
     /// Instala um aplicativo dinâmico, persiste `/sys/installed_apps.json` e emite `AppInstalled`.
@@ -1042,6 +1066,11 @@ impl BigKernel {
                         "[SYS]  Solicitacao de restauracao de fabrica recebida.".to_string(),
                     );
                     self.events.emit(KernelEvent::FactoryResetRequested);
+                }
+                SystemCommand::StartTutorial => {
+                    self.system_log
+                        .push("[TOUR] BigTour 97 iniciado pelo usuario.".to_string());
+                    self.events.emit(KernelEvent::TutorialStarted);
                 }
                 SystemCommand::ApplyAppearance(new_appearance) => {
                     let theme_name = new_appearance.theme_name.clone();
